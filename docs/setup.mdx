@@ -7,7 +7,9 @@ description: Zero-secret local setup, environment variables, and pre-PR verifica
 
 ## Prerequisites
 
-- Node.js 20 or newer.
+- Node.js 22.22.2 or newer on the 22.x LTS line (24.15.0+ and 26+ also satisfy the
+  requirement). Node 20 is excluded by jsdom's engine range, which the test suite
+  uses.
 - npm (ships with Node).
 - A Supabase project for full functionality. The app also boots without one in a
   degraded demo mode, described below.
@@ -35,7 +37,10 @@ copy .env.example .env.local
 ```
 
 Fill in the values from your Supabase project dashboard
-(**Project Settings, then API**), then run:
+(**Project Settings, then API**). Before testing digest delivery, make sure
+`NEXT_PUBLIC_APP_URL` points at the instance that will receive the email links —
+otherwise voting and unsubscribe links send recipients to the wrong deployment.
+Then run:
 
 ```powershell
 npm install ; npm run dev
@@ -57,8 +62,8 @@ git-ignored.
 | `CRON_SECRET` | Server only | Guards `/api/cron/digest` and `/api/cron/decree` as a bearer token. Also authenticates the Herald worker against Edge Functions. |
 | `INTERNAL_HEALTH_TOKEN` | Server only | Unlocks detailed metrics on `/api/health` through the `x-health-token` header. |
 | `RESEND_API_KEY` | For email | Resend API key for digest and alert batches. |
-| `RESEND_FROM_EMAIL` | For email | Sender identity, for example `The Votary <digest@valerie.sunshade.icu>`. |
-| `NEXT_PUBLIC_APP_URL` | For email | Canonical base URL inside email links. Defaults to `https://valerie.sunshade.icu`. |
+| `RESEND_FROM_EMAIL` | For email | Sender identity override. Leave empty to use the sender configured in `system_settings` — a value whose domain is not verified in Resend is rejected. |
+| `NEXT_PUBLIC_APP_URL` | For email | Public origin of this instance, used in email voting and unsubscribe links. Each deployed environment must set its own origin; use `http://localhost:3000` locally. |
 | `GEMINI_API_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY` | Optional | Primary provider for AI word definitions. |
 | `OPENAI_API_KEY` | Optional | Fallback provider for definitions and source of embeddings. Also set as an Edge Function secret. |
 | `SSO_EXPECTED_ISSUER` | Optional | Overrides the SSO token issuer. Defaults to `https://hub.sunshade.icu`. |
@@ -69,8 +74,10 @@ git-ignored.
 The Herald worker has its own secrets, set with `npx wrangler secret put` from
 `workers/valerie-herald-cron/`: `CRON_SECRET`, `TRIGGER_SECRET`, and
 `SUPABASE_SERVICE_ROLE_KEY`. Edge Function secrets (`OPENAI_API_KEY`,
-`CRON_SECRET`) are managed in the Supabase dashboard under
-**Edge Functions, then Manage Secrets**.
+`CRON_SECRET`, and `RESEND_API_KEY`) are managed in the Supabase dashboard under
+**Edge Functions, then Manage Secrets**. Note that `valerie-reveal-notifier` reads
+its own `RESEND_API_KEY` — setting Resend only in the web app enables digest
+delivery but not reveal alerts.
 
 ## Tests and verification
 

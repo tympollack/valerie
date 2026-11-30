@@ -78,8 +78,9 @@ The health check route additionally counts recent rows in the `auth` schema's
 `assemble_cluster_packet`, `assemble_digest_payload`,
 `calculate_user_stance_metrics`, `compile_sovereign_decree`,
 `evaluate_poll_flag_consensus`, `export_lora_dataset`, `get_all_system_settings`,
-`get_few_shot_context`, `get_poll_results_by_locale`, `get_setting_numeric`,
-`update_system_setting`, and `is_human_verified` (the anti-Sybil verification gate).
+`get_cluster_lineage`, `get_few_shot_context`, `get_poll_results_by_locale`,
+`get_setting_numeric`, `match_semantic_cache`, `update_system_setting`, and
+`is_human_verified` (the anti-Sybil verification gate).
 
 ## Authentication and SSO handoff
 
@@ -121,12 +122,12 @@ but you do need it before touching `lib/auth/`.
 | Route | Methods | Access | Purpose |
 | --- | --- | --- | --- |
 | `/api/health` | GET | Public summary; detailed metrics require the `x-health-token` header matching `INTERNAL_HEALTH_TOKEN` | Liveness, uptime, memory, active-user count. |
-| `/api/cron/digest` | POST | `Authorization: Bearer` matching `CRON_SECRET` | Dispatches personalized digest emails through Resend. |
-| `/api/cron/decree` | POST | `Authorization: Bearer` matching `CRON_SECRET` | Compiles qualifying polls into sovereign decrees. Supports `dryRun` and `pollId` query parameters. |
+| `/api/cron/digest` | GET, POST | `Authorization: Bearer` matching `CRON_SECRET` | Dispatches personalized digest emails through Resend. |
+| `/api/cron/decree` | GET, POST | `Authorization: Bearer` matching `CRON_SECRET` | Compiles qualifying polls into sovereign decrees. Supports `dryRun` and `pollId` query parameters. |
 | `/api/decree/[id]/pdf` | GET | Public | Exports a decree dossier as PDF. |
 | `/api/digest/unsubscribe` | GET | Token in query string | CAN-SPAM unsubscribe; sets email cadence to off. |
 | `/api/v1/oembed/decree` | GET, OPTIONS | Public, CORS open | oEmbed 1.0 endpoint so external sites can embed decree badges. |
-| `/api/simplify-word` | GET, POST | Public | Returns plain-language definitions. Tries Gemini first, then OpenAI, then a built-in offline fallback table. |
+| `/api/simplify-word` | POST | Public | Returns plain-language definitions. Tries Gemini first, then OpenAI, then a built-in offline fallback table. |
 
 ## Edge Functions and workers
 
