@@ -24,6 +24,7 @@ import { clearBrowserSupabaseCookies } from "@/lib/auth/callback"
 import { createClient } from "@/lib/supabase/client"
 import { extractVerificationProof, checkHumanVerifiedRpc } from "@/lib/auth/ssoHandshake"
 import { cn } from "@/lib/utils"
+import { useUserNavPopoverFocus } from "@/hooks/useUserNavPopoverFocus"
 
 interface UserNavProps {
   initialUserContext?: UserContext
@@ -51,6 +52,7 @@ export function UserNav({ initialUserContext, className }: UserNavProps) {
   const [returnToUrl, setReturnToUrl] = useState("")
 
   const prevUserIdRef = useRef<string | null>(initialUserContext?.userId || null)
+  const triggerRef = useUserNavPopoverFocus(isOpen)
 
   // Sync state if server-provided initialUserContext changes (e.g. after router.refresh)
   useEffect(() => {
@@ -350,8 +352,10 @@ export function UserNav({ initialUserContext, className }: UserNavProps) {
         placement="bottom-end"
         offset={8}
         className="w-80 overflow-hidden rounded-xl border border-cyan-500/30 bg-slate-950/95 p-0 text-slate-100 shadow-[0_0_35px_rgba(6,182,212,0.2)] backdrop-blur-xl"
+        testID="usernav-popover"
         trigger={
           <button
+            ref={triggerRef}
             type="button"
             className="group relative flex cursor-pointer items-center gap-2 rounded-xl border border-cyan-500/30 bg-slate-950/80 px-2 py-1 transition-all duration-200 hover:border-cyan-400/60 hover:bg-cyan-950/30 focus:ring-2 focus:ring-cyan-400 focus:outline-none"
             aria-label="User Account Menu"

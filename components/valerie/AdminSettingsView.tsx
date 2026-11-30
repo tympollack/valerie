@@ -2,6 +2,7 @@
 
 import React, { useState, useTransition } from "react"
 import { DataTable, type ColumnDef } from "@/components/canopy/primitives"
+import { SettingDetailsPopover } from "@/components/valerie/SettingDetailsPopover"
 import {
   SystemSettingItem,
   updateSystemSetting,
@@ -244,7 +245,14 @@ export function AdminSettingsView({
   const columns: ColumnDef<SettingTableRow>[] = [
     {
       key: "key",
-      header: "Setting",
+      header: (
+        <button
+          type="button"
+          className="min-h-[32px] min-w-[32px] px-1 text-left font-semibold tracking-wider text-inherit uppercase"
+        >
+          Setting
+        </button>
+      ),
       sortable: true,
       minWidth: 150,
       render: (_value, setting) => {
@@ -271,6 +279,9 @@ export function AdminSettingsView({
             <p className="font-mono text-[10px] text-slate-400">
               Last tuned: {new Date(setting.updated_at).toLocaleString()}
             </p>
+            <div className="pt-0.5">
+              <SettingDetailsPopover setting={setting} />
+            </div>
           </div>
         )
       },
@@ -370,8 +381,8 @@ export function AdminSettingsView({
               columns={columns}
               data={categorySettings}
               getRowId={(setting) => setting.key}
-              rowHeight={104}
-              maxHeight={560}
+              rowHeight={112}
+              maxHeight="none"
               virtualized={false}
               testID={`settings-table-${category.toLowerCase()}`}
               className="border-slate-800 bg-slate-950/40 shadow-none [&_td]:text-slate-300 [&_th]:text-slate-400 [&_thead]:border-slate-800 [&_thead]:bg-slate-950 [&_tr]:border-slate-800/60"

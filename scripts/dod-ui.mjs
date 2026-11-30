@@ -98,6 +98,24 @@ function startProductionServer(port, distDir) {
   return { child, serverOutput }
 }
 
+async function assertPortAvailable(baseUrl) {
+  let occupied = false
+  try {
+    await fetch(baseUrl, {
+      signal: AbortSignal.timeout(1500),
+    })
+    occupied = true
+  } catch {
+    occupied = false
+  }
+
+  if (occupied) {
+    throw new Error(
+      `Cannot start UI audit server because ${baseUrl} is already serving another process. Stop that server or set UI_AUDIT_PORT.`
+    )
+  }
+}
+
 async function waitForServer(baseUrl, child, serverOutput, timeoutMs = 120000) {
   const deadline = Date.now() + timeoutMs
   let lastError = null
@@ -162,6 +180,7 @@ export async function runUiDefinitionOfDone(env = process.env) {
   try {
     if (!config.skipServer) {
       await runNextBuild(config.distDir)
+      await assertPortAvailable(config.baseUrl)
       server = startProductionServer(config.port, config.distDir)
       await waitForServer(config.baseUrl, server.child, server.serverOutput)
     }

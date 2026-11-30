@@ -139,42 +139,44 @@ export function Header({
         </div>
       </div>
 
-      <BottomSheet
-        isOpen={isMobileNavOpen}
-        onClose={() => setIsMobileNavOpen(false)}
-        title="Navigation"
-        subtitle="The Votary civic protocol"
-        size="sm"
-        testID="valerie-mobile-nav"
-        className="border-cyan-500/25 bg-slate-950/95 text-slate-100"
-        headerClassName="border-slate-800/80 bg-slate-950/80"
-        bodyClassName="px-5 py-4"
-      >
-        <nav aria-label="Mobile Navigation" className="space-y-2">
-          {siteConfig.navItems.map((item) => {
-            const isActive = activeNav === item.title
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setIsMobileNavOpen(false)}
-                aria-current={isActive ? "page" : undefined}
-                className={cn(
-                  "flex min-h-[44px] items-center justify-between rounded-xl border px-4 py-3 text-sm font-semibold transition-colors",
-                  isActive
-                    ? "border-cyan-500/50 bg-cyan-950/60 text-cyan-200"
-                    : "border-slate-800 bg-slate-900/50 text-slate-300 hover:border-cyan-500/30 hover:text-cyan-200"
-                )}
-              >
-                <span>{item.title}</span>
-                {item.badge && (
-                  <span className="text-xs text-slate-500">{item.badge}</span>
-                )}
-              </Link>
-            )
-          })}
-        </nav>
-      </BottomSheet>
+      {isMobileNavOpen && (
+        <BottomSheet
+          isOpen={isMobileNavOpen}
+          onClose={() => setIsMobileNavOpen(false)}
+          title="Navigation"
+          subtitle="The Votary civic protocol"
+          size="sm"
+          testID="valerie-mobile-nav"
+          className="border-cyan-500/25 bg-slate-950/95 text-slate-100"
+          headerClassName="border-slate-800/80 bg-slate-950/80"
+          bodyClassName="px-5 py-4"
+        >
+          <nav aria-label="Mobile Navigation" className="space-y-2">
+            {siteConfig.navItems.map((item) => {
+              const isActive = activeNav === item.title
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setIsMobileNavOpen(false)}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-[44px] items-center justify-between rounded-xl border px-4 py-3 text-sm font-semibold transition-colors",
+                    isActive
+                      ? "border-cyan-500/50 bg-cyan-950/60 text-cyan-200"
+                      : "border-slate-800 bg-slate-900/50 text-slate-300 hover:border-cyan-500/30 hover:text-cyan-200"
+                  )}
+                >
+                  <span>{item.title}</span>
+                  {item.badge && (
+                    <span className="text-xs text-slate-500">{item.badge}</span>
+                  )}
+                </Link>
+              )
+            })}
+          </nav>
+        </BottomSheet>
+      )}
     </header>
   )
 }
