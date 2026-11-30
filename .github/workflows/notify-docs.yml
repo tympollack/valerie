@@ -7,6 +7,8 @@ on:
       - 'README.md'
       - 'ARCHITECTURE.md'
       - 'CONTRIBUTING.md'
+      - 'AGENTS.md'
+      - '.env.example'
 
 jobs:
   dispatch-docs-rebuild:
