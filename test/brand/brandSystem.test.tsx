@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import fs from "node:fs"
 import path from "node:path"
 import { siteConfig } from "@/config/site"
@@ -105,6 +105,29 @@ describe("Brand System & Design Alignment (STORY-VAL-BRAND-VOTARY)", () => {
       // Navigation chips
       expect(screen.getByText("Deliberation")).toBeDefined()
       expect(screen.getByText("Settings")).toBeDefined()
+    })
+
+    it("resets mobile sheet drag offset when reopened after swipe dismissal", () => {
+      render(<Header activeNav="Deliberation" />)
+
+      const openMenu = () =>
+        fireEvent.click(screen.getByTestId("valerie-mobile-nav-toggle"))
+      openMenu()
+
+      const sheet = screen.getByTestId("valerie-mobile-nav")
+      const dragRegion = sheet.querySelector('[role="separator"]')
+      expect(dragRegion).not.toBeNull()
+
+      fireEvent.touchStart(dragRegion!, { touches: [{ clientY: 100 }] })
+      fireEvent.touchMove(dragRegion!, { touches: [{ clientY: 420 }] })
+      fireEvent.touchEnd(dragRegion!)
+
+      expect(screen.queryByTestId("valerie-mobile-nav")).not.toBeInTheDocument()
+
+      openMenu()
+      expect(screen.getByTestId("valerie-mobile-nav")).toHaveStyle({
+        transform: "translateY(0px)",
+      })
     })
 
     it("renders back button when showBackButton is enabled", () => {

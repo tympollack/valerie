@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { AdminSettingsView } from "@/components/valerie/AdminSettingsView";
 import * as settingsActions from "@/app/actions/valerieSettingsActions";
 import { UserContext } from "@/app/actions/auth";
@@ -14,6 +14,14 @@ describe("AdminSettingsView Component", () => {
       key: "voting_lock_hours",
       value: 24,
       description: "Commit-and-reveal lock window in hours",
+      category: "VOTING",
+      is_secret: false,
+      updated_at: "2026-10-24T12:00:00Z",
+    },
+    {
+      key: "aaa_voting_window",
+      value: 12,
+      description: "Secondary voting window fixture",
       category: "VOTING",
       is_secret: false,
       updated_at: "2026-10-24T12:00:00Z",
@@ -74,6 +82,26 @@ describe("AdminSettingsView Component", () => {
     expect(screen.getByText("voting_lock_hours")).toBeInTheDocument();
     expect(screen.getByText("advocate_hard_cap_hours")).toBeInTheDocument();
     expect(screen.getByText("decree_supermajority_threshold")).toBeInTheDocument();
+  });
+
+  it("opens an accessible details popover with the full setting key and description", async () => {
+    render(<AdminSettingsView initialSettings={mockSettings} userContext={adminUser} />);
+
+    fireEvent.click(screen.getByLabelText(/View full details for voting_lock_hours/i));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("voting_lock_hours");
+    expect(dialog).toHaveTextContent("Commit-and-reveal lock window in hours");
+  });
+
+  it("exposes the Setting sort control as a button and sorts when activated", () => {
+    render(<AdminSettingsView initialSettings={mockSettings} userContext={adminUser} />);
+
+    const sortButton = within(screen.getByTestId("settings-table-voting")).getByRole("button", { name: "Setting" });
+    expect(sortButton).toHaveAttribute("type", "button");
+
+    fireEvent.click(sortButton);
+    expect(screen.getByTestId("settings-table-voting-row-0")).toHaveTextContent("aaa_voting_window");
   });
 
   it("shows read-only banner and disables inputs when user lacks sovereign tier", () => {

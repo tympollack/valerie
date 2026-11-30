@@ -40,6 +40,7 @@ database, or cron code.
 npx tsc --noEmit
 npm test
 npm run build
+npm run dod:ui
 ```
 
 `npm test` includes the file-size ratchet: pages are capped at 300 lines, modals at

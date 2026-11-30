@@ -1,11 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover } from "@/components/canopy/primitives";
 import { useValerieTooltip } from "@/hooks/useValerieTooltip";
 import {
   Sparkles,
@@ -48,17 +44,27 @@ export function ValerieTooltip({
   );
 
   return (
-    <Popover open={isOpen} onOpenChange={handleOpenChange}>
-      <PopoverTrigger
-        className={cn(
-          "inline-flex items-baseline gap-0.5 cursor-pointer font-medium",
-          "text-cyan-400 hover:text-cyan-300 transition-colors duration-150",
-          "underline decoration-dotted decoration-cyan-500/60 underline-offset-4 hover:decoration-cyan-400",
-          "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 rounded-xs",
-          className
-        )}
-        aria-label={`Learn about ${word}`}
-      >
+    <Popover
+      isOpen={isOpen}
+      onOpenChange={handleOpenChange}
+      placement="top"
+      offset={8}
+      className={cn(
+        "w-80 p-0 border border-cyan-500/30 bg-slate-950/95 text-slate-100",
+        "shadow-[0_0_30px_rgba(6,182,212,0.18)] backdrop-blur-xl rounded-xl overflow-hidden"
+      )}
+      trigger={
+        <button
+          type="button"
+          className={cn(
+            "inline-flex items-baseline gap-0.5 cursor-pointer font-medium",
+            "text-cyan-400 hover:text-cyan-300 transition-colors duration-150",
+            "underline decoration-dotted decoration-cyan-500/60 underline-offset-4 hover:decoration-cyan-400",
+            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 rounded-xs",
+            className
+          )}
+          aria-label={`Learn about ${word}`}
+        >
         <span>{children || word}</span>
         <sup
           aria-hidden="true"
@@ -66,17 +72,9 @@ export function ValerieTooltip({
         >
           ?
         </sup>
-      </PopoverTrigger>
-
-      <PopoverContent
-        side="top"
-        align="center"
-        sideOffset={8}
-        className={cn(
-          "w-80 p-0 border border-cyan-500/30 bg-slate-950/95 text-slate-100",
-          "shadow-[0_0_30px_rgba(6,182,212,0.18)] backdrop-blur-xl rounded-xl overflow-hidden"
-        )}
-      >
+        </button>
+      }
+    >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-cyan-500/20 px-3.5 py-2.5 bg-cyan-950/40">
           <div className="flex items-center gap-2 min-w-0">
@@ -170,7 +168,6 @@ export function ValerieTooltip({
             )}
           </AnimatePresence>
         </div>
-      </PopoverContent>
     </Popover>
   );
 }

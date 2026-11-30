@@ -317,7 +317,7 @@ export function SettingsView({ userContext }: SettingsViewProps) {
                 ? "Verified Citizen"
                 : "Action Needed"}
             </span>
-            <span className="hidden font-mono text-[10px] text-slate-500 uppercase sm:block">
+            <span className="hidden font-mono text-[10px] text-slate-400 uppercase sm:block">
               Tier: {userContext.verificationTier}
             </span>
           </div>
@@ -338,7 +338,7 @@ export function SettingsView({ userContext }: SettingsViewProps) {
                 ? "Good Standing"
                 : "Review Required"}
             </span>
-            <span className="hidden font-mono text-[10px] text-slate-500 uppercase sm:block">
+            <span className="hidden font-mono text-[10px] text-slate-400 uppercase sm:block">
               Status: {userContext.trustState}
             </span>
           </div>

@@ -87,12 +87,19 @@ Run these before opening a pull request. All must pass.
 npx tsc --noEmit
 npm test
 npm run build
+npm run dod:ui
 ```
 
 - `npx tsc --noEmit` typechecks the whole repo (same as `npm run typecheck`).
 - `npm test` runs the Vitest suite in `test/` and co-located `*.test.ts` files,
   then enforces the file-size ratchet (`scripts/lint-filesize.mjs`).
 - `npm run build` produces the production Next.js build.
+- `npm run dod:ui` creates an isolated production build in `.next-ui-audit`,
+  boots it on port 3100, audits `/`, `/settings`, and `/admin/valerie/settings` at mobile and desktop
+  viewports with `sunshade-ui-audit` (Playwright plus axe-core), and exits
+  non-zero when guardrails fail. Run `npx playwright install chromium` once if
+  Chromium is not already installed. To audit an already-running server instead,
+  set `SUNSHADE_AUDIT_SKIP_SERVER=1` and `SUNSHADE_AUDIT_URL`.
 - `npm run lint` additionally runs ESLint plus the file-size check and is worth
   running before push.
 
