@@ -1,0 +1,169 @@
+---
+title: Architecture
+description: System boundaries, data flows, database schema usage, SSO handoff, API contracts, and off-limits rules for Project Valerie.
+---
+
+# Architecture
+
+Valerie is a Next.js application backed by Supabase. Three moving parts work together:
+
+1. **The web app** (`app/`) renders the deliberation feed, voting cards, decrees,
+   and settings. It also serves the API routes and cron handlers.
+2. **Supabase Edge Functions** (`supabase/functions/`) run AI-heavy jobs: news
+   de-spinning, clustering, digest assembly, and reveal notifications.
+3. **The Herald cron worker** (`workers/valerie-herald-cron/`) is a Cloudflare Worker
+   that harvests news on an hourly schedule and feeds the pipeline.
+
+## Data flow
+
+```
+GDELT 2.0 + RSS feeds
+        │
+        ▼
+valerie-herald-cron (Cloudflare Worker, hourly)
+  - clusters articles by keyword similarity
+  - keeps stories with cross-source sentiment variance of 0.27 or more
+        │
+        ▼  authenticated with x-cron-secret or service-role bearer
+valerie-herald-agent (Supabase Edge Function)
+  - adversarial de-spinning and partisan audit
+  - publishes polls into valerie.polls
+        │
+        ▼
+Verified humans vote through the web app (sealed commit)
+        │
+        ▼
+valerie-decree-cron / POST /api/cron/decree (hourly)
+  - seals cross-spectrum supermajorities (70 percent or more) into sovereign decrees
+        │
+        ▼
+Public decree pages, PDF dossiers, and oEmbed badges
+```
+
+A parallel mail pipeline runs on a schedule. `POST /api/cron/digest` assembles each
+subscriber's personalized intake feed and sends it through the Resend Batch API.
+The sender identity comes from `RESEND_FROM_EMAIL`, defaulting to the dynamic
+settings in `system_settings`.
+
+## Database schema
+
+All tables live in the **`valerie` Postgres schema**. Every Supabase query in this
+repo is schema-qualified with `.schema("valerie")`. The schema is owned by the
+`sunshade-db-platform` repository — see the boundary rules below.
+
+### Tables queried
+
+| Table | Used for |
+| --- | --- |
+| `polls` | Active and closed deliberation questions. |
+| `poll_responses` | Sealed bivariate votes (stance plus conviction). |
+| `poll_flags` | Community flags on polls, evaluated for consensus. |
+| `topic_clusters` | Grouped news stories behind each poll. |
+| `cluster_events` | Lifecycle events of topic clusters. |
+| `cluster_proposals` | Proposed cluster splits and merges. |
+| `nodes` | Cluster tree nodes for lineage navigation. |
+| `sovereign_decrees` | Compiled, tamper-evident consensus decrees. |
+| `content_cache` | SHA-256 keyed cache of AI-generated tooltip definitions. |
+| `news_ingest_queue` | Stories waiting for Herald processing. |
+| `incidents` | Operational incident records. |
+| `ad_compliance_audits` | Audit trail of the ad decomposer. |
+| `system_settings` | Dynamic admin-tunable settings (cadence, thresholds). |
+| `user_digest_preferences` | Email cadence, alert opt-ins, unsubscribe tokens. |
+
+The health check route additionally counts recent rows in the `auth` schema's
+`users` table using the service-role key. That read is metrics-only.
+
+### RPC functions called
+
+`assemble_cluster_packet`, `assemble_digest_payload`,
+`calculate_user_stance_metrics`, `compile_sovereign_decree`,
+`evaluate_poll_flag_consensus`, `export_lora_dataset`, `get_all_system_settings`,
+`get_cluster_lineage`, `get_few_shot_context`, `get_poll_results_by_locale`,
+`get_setting_numeric`, `match_semantic_cache`, `update_system_setting`, and
+`is_human_verified` (the anti-Sybil verification gate).
+
+## Authentication and SSO handoff
+
+Valerie does not own identity. The SunShade Hub does.
+
+- Session cookies are set on the shared `.sunshade.icu` domain, so one sign-in at
+  `hub.sunshade.icu` covers every SunShade subdomain.
+- Unauthenticated visitors are redirected to
+  `https://hub.sunshade.icu/login?redirect=<original-url>`. Users who are signed in
+  but not yet human-verified get the same redirect with `verify=true` appended.
+- `middleware.ts` runs on every request. It refreshes the Supabase session,
+  validates the SSO token, and attaches trusted identity headers for the app.
+- The middleware **deletes** the client-supplied headers `x-user-id`,
+  `x-is-human-verified`, `x-verification-tier`, and `x-trust-state` before anything
+  else runs. Clients can never assert their own identity.
+- Voting routes are gated. Unverified users cannot reach them.
+- `/auth/callback` hydrates the cross-domain session after the Hub redirects back.
+
+### Security internals
+
+This subsection holds the cryptographic detail. You do not need it to use the app,
+but you do need it before touching `lib/auth/`.
+
+- SSO tokens are JWTs validated with `SUPABASE_JWT_SECRET`. The expected issuer is
+  `https://hub.sunshade.icu` and the expected audience is `authenticated`. Both are
+  overridable through `SSO_EXPECTED_ISSUER` and `SSO_EXPECTED_AUDIENCE`.
+- Human verification is an anti-Sybil proof. Tiers run from `UNVERIFIED` through
+  `COMMUNITY_VERIFIED`, `ANCHOR`, `BIOMETRIC`, and `GOVERNMENT_ID` to `VERIFIED`.
+  Trust states are `active`, `quarantined`, and `slashed`. Quarantined or slashed
+  accounts are rejected.
+- Email action tokens are HMAC-signed with `ACTION_TOKEN_SECRET` (falling back to
+  `SUPABASE_JWT_SECRET`). They power one-click vote and unsubscribe links on
+  `/poll/*` and `/digest/*` routes and are intercepted by the middleware.
+- The commit-and-reveal protocol seals votes during the voting window. Results are
+  tallied only after the window closes, which removes bandwagon pressure.
+
+## API routes
+
+| Route | Methods | Access | Purpose |
+| --- | --- | --- | --- |
+| `/api/health` | GET | Public summary; detailed metrics require the `x-health-token` header matching `INTERNAL_HEALTH_TOKEN` | Liveness, uptime, memory, active-user count. |
+| `/api/cron/digest` | GET, POST | `Authorization: Bearer` matching `CRON_SECRET` | Dispatches personalized digest emails through Resend. |
+| `/api/cron/decree` | GET, POST | `Authorization: Bearer` matching `CRON_SECRET` | Compiles qualifying polls into sovereign decrees. Supports `dryRun` and `pollId` query parameters. |
+| `/api/decree/[id]/pdf` | GET | Public | Exports a decree dossier as PDF. |
+| `/api/digest/unsubscribe` | GET | Token in query string | CAN-SPAM unsubscribe; sets email cadence to off. |
+| `/api/v1/oembed/decree` | GET, OPTIONS | Public, CORS open | oEmbed 1.0 endpoint so external sites can embed decree badges. |
+| `/api/simplify-word` | POST | Public | Returns plain-language definitions. Tries Gemini first, then OpenAI, then a built-in offline fallback table. |
+
+## Edge Functions and workers
+
+Edge Functions in `supabase/functions/`: `valerie-herald-agent` (news de-spinning
+and poll publication), `valerie-cluster-engine` (vector clustering),
+`valerie-ad-decomposer` (ad compliance decomposition), `valerie-decree-cron`
+(decree compilation), `valerie-reveal-notifier` (commit-reveal email alerts),
+`assemble-digest` (digest payloads), and `simplify-word` (definitions).
+
+The Cloudflare Worker in `workers/valerie-herald-cron/` runs on a
+`0 * * * *` (hourly) schedule, as configured in `wrangler.jsonc`. Its manual `/trigger` endpoint is guarded by
+`TRIGGER_SECRET`. Deploy it with `npx wrangler deploy` from its own directory.
+
+Deployments run through `.github/workflows/deploy-services.yml`. Pushes to
+`staging` deploy to the staging Supabase project. Pushes to `main` deploy to
+production. Production dispatch is refused from any branch other than `main`.
+
+## Do Not Touch — off-limits boundaries
+
+These rules bind human contributors and AI agents alike.
+
+1. **No SQL migrations in this repo.** The `valerie` schema, its tables, its RPC
+   functions, and its row-level security policies are owned by
+   `sunshade-db-platform`. This repo may only read and write data through the
+   existing schema. `supabase/seed.sql` is the single grandfathered exception — it
+   seeds one demo poll and runs no DDL.
+2. **Never expose the service-role key to the browser.** It is only used in
+   server-side cron handlers and the health check.
+3. **Never trust client-supplied identity headers.** The middleware stripping logic
+   is a security invariant. Do not bypass or weaken it.
+4. **Never skip error checks on Supabase calls.** Every destructured query must
+   handle its `{ error }` branch. Silent failures corrupt consensus data.
+5. **No fake runtime data.** Do not hardcode poll results, metrics, or user counts.
+   The `simplify-word` fallback table is the one sanctioned offline fixture, and it
+   is static reference text, not fabricated live data.
+6. **Do not weaken the verification gate on voting routes.** Human verification is
+   the anti-Sybil backbone of the product.
+7. **Do not commit secrets.** Use `.env.local` and the secret stores documented in
+   [Setup](./setup).

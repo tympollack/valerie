@@ -1,0 +1,109 @@
+---
+title: Setup
+description: Zero-secret local setup, environment variables, and pre-PR verification commands for Project Valerie.
+---
+
+# Setup
+
+## Prerequisites
+
+- Node.js 22.22.2 or newer on the 22.x LTS line (24.15.0+ and 26+ also satisfy the
+  requirement). Node 20 is excluded by jsdom's engine range, which the test suite
+  uses.
+- npm (ships with Node).
+- A Supabase project for full functionality. The app also boots without one in a
+  degraded demo mode, described below.
+
+## Zero-secret quick start
+
+The app boots with no secrets at all. In this mode authentication is disabled,
+database-backed pages render empty states, and word definitions fall back to a
+built-in static table. No real data is fabricated anywhere.
+
+From the repository root, run each line separately or chain with `;` in PowerShell:
+
+```powershell
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. To exercise voting, digests, and the full pipeline,
+connect a real Supabase project as described in the next section.
+
+## Full setup with Supabase
+
+```powershell
+copy .env.example .env.local
+```
+
+Fill in the values from your Supabase project dashboard
+(**Project Settings, then API**). Before testing digest delivery, make sure
+`NEXT_PUBLIC_APP_URL` points at the instance that will receive the email links —
+otherwise voting and unsubscribe links send recipients to the wrong deployment.
+Then run:
+
+```powershell
+npm install ; npm run dev
+```
+
+### Environment variables
+
+Variables marked **required** are needed for the full app. Everything else is
+optional or environment-specific. Never commit real values — `.env.local` is
+git-ignored.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL. Used by browser and server clients. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | Supabase anon/public key. Safe for browser use. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server only | Powers cron handlers and health metrics. Bypasses row-level security — never expose it client-side. |
+| `SUPABASE_JWT_SECRET` | Server only | Validates SSO tokens from the Hub and signs fallback email tokens. |
+| `ACTION_TOKEN_SECRET` | Server only | HMAC secret for one-click email action links. Falls back to `SUPABASE_JWT_SECRET`. |
+| `CRON_SECRET` | Server only | Guards `/api/cron/digest` and `/api/cron/decree` as a bearer token. Also authenticates the Herald worker against Edge Functions. |
+| `INTERNAL_HEALTH_TOKEN` | Server only | Unlocks detailed metrics on `/api/health` through the `x-health-token` header. |
+| `RESEND_API_KEY` | For email | Resend API key for digest and alert batches. |
+| `RESEND_FROM_EMAIL` | For email | Sender identity override. Leave empty to use the sender configured in `system_settings` — a value whose domain is not verified in Resend is rejected. |
+| `NEXT_PUBLIC_APP_URL` | For email | Public origin of this instance, used in email voting and unsubscribe links. Each deployed environment must set its own origin; use `http://localhost:3000` locally. |
+| `GEMINI_API_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY` | Optional | Primary provider for AI word definitions. |
+| `OPENAI_API_KEY` | Optional | Fallback provider for definitions and source of embeddings. Also set as an Edge Function secret. |
+| `SSO_EXPECTED_ISSUER` | Optional | Overrides the SSO token issuer. Defaults to `https://hub.sunshade.icu`. |
+| `SSO_EXPECTED_AUDIENCE` | Optional | Overrides the SSO token audience. Defaults to `authenticated`. |
+| `VALERIE_CLUSTER_ENGINE_WEBHOOK_URL` | Optional | Webhook endpoint for the cluster engine. |
+| `NEXT_PUBLIC_BUILD_TIME` | Optional | Build timestamp reported by `/api/health`. |
+
+The Herald worker has its own secrets, set with `npx wrangler secret put` from
+`workers/valerie-herald-cron/`: `CRON_SECRET`, `TRIGGER_SECRET`, and
+`SUPABASE_SERVICE_ROLE_KEY`. Edge Function secrets (`OPENAI_API_KEY`,
+`CRON_SECRET`, and `RESEND_API_KEY`) are managed in the Supabase dashboard under
+**Edge Functions, then Manage Secrets**. Note that `valerie-reveal-notifier` reads
+its own `RESEND_API_KEY` — setting Resend only in the web app enables digest
+delivery but not reveal alerts.
+
+## Tests and verification
+
+Run these before opening a pull request. All must pass.
+
+```powershell
+npx tsc --noEmit
+npm test
+npm run build
+```
+
+- `npx tsc --noEmit` typechecks the whole repo (same as `npm run typecheck`).
+- `npm test` runs the Vitest suite in `test/` and co-located `*.test.ts` files,
+  then enforces the file-size ratchet (`scripts/lint-filesize.mjs`).
+- `npm run build` produces the production Next.js build.
+- `npm run lint` additionally runs ESLint plus the file-size check and is worth
+  running before push.
+
+A note on the file-size ratchet: pages are capped at 300 lines and modals at 750.
+Legacy files are capped at their current size and may only shrink. New code that
+breaks the budget fails CI, so extract components early.
+
+## Pull request rules
+
+- **Target the `staging` branch.** Production merges flow from `staging` to `main`
+  only. The deploy workflow refuses production dispatches from any other branch.
+- Never commit `.env.local` or any real secret value.
+- Handle every `{ error }` returned by Supabase calls.
+- Add no `.sql` migration files. Schema changes belong in `sunshade-db-platform`.

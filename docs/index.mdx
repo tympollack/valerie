@@ -1,0 +1,61 @@
+---
+title: Valerie (The Votary)
+description: The civic consensus engine of SunShade Systems. Valerie polls verified humans on live civic questions and compiles cross-spectrum agreement into public decrees.
+---
+
+# Valerie — The Votary
+
+Valerie is the civic consensus engine of SunShade Systems. It asks verified humans
+weighted questions about live civic issues. It seals their answers during voting so
+nobody can follow the crowd. It then publishes the results as public decrees once
+both sides of the spectrum agree.
+
+The product is branded **The Votary**. The codebase and kernel are **Project Valerie**.
+
+## What it does
+
+- **Deliberation feed.** Citizens answer active polls on a two-axis scale: stance
+  (oppose or support) and conviction (how sure they are).
+- **Sealed voting.** Votes are hidden until a poll closes. This blocks bandwagoning
+  and herd mentality.
+- **Human verification.** Only verified humans can vote. One person, one voice.
+  Verification is enforced through the SunShade single sign-on handshake.
+- **Autonomous news intake.** A scheduled worker harvests breaking news from GDELT
+  and RSS feeds. Stories with high cross-source disagreement become new polls.
+- **Sovereign decrees.** When a poll reaches cross-spectrum supermajority agreement,
+  a scheduled job compiles it into a tamper-evident public decree. Newsrooms can
+  embed decree badges and download decree dossiers as PDFs.
+- **Civic digests.** Residents receive personalized email digests of open polls in
+  their area. Emails carry one-click action links signed with expiring tokens.
+
+## Live environments
+
+| Environment | URL |
+| --- | --- |
+| Production | `https://valerie.sunshade.icu` |
+| Staging | `https://valerie-stag.sunshade.icu` |
+| Sign-in hub | `https://hub.sunshade.icu` |
+
+Valerie does not run its own login page. Unauthenticated visitors are redirected to
+the SunShade Hub, which issues a shared session cookie for all `*.sunshade.icu`
+subdomains.
+
+## System relationships
+
+| Direction | System | Relationship |
+| --- | --- | --- |
+| Upstream | SunShade Hub (`hub.sunshade.icu`) | Issues SSO sessions and human-verification proofs. Valerie trusts its tokens. |
+| Upstream | `sunshade-db-platform` | Owns the `valerie` Postgres schema, all migrations, and row-level security. Valerie only reads and writes through it. |
+| Upstream | Supabase project | Hosts the database, Auth, and the Valerie Edge Functions. |
+| Upstream | GDELT 2.0 API and RSS feeds | Raw news intake for the autonomous Herald worker. |
+| Upstream | Google Gemini / OpenAI | Generate plain-language word definitions and embeddings. Static fallbacks cover offline development. |
+| Upstream | Resend | Delivers digest and alert email batches. |
+| Upstream | `@digitalcanopy/ui` and `@digitalcanopy/supabase` | Shared SunShade design-system and Supabase client packages, declared in `package.json` and transpiled by Next.js. |
+| Downstream | Voters and residents | Read the deliberation feed, vote, and receive digests. |
+| Downstream | Newsrooms, civic blogs, zoning boards | Embed decree badges through the public oEmbed endpoint and cite decree PDFs. |
+| Downstream | `sunshade-docs` | Mounts this `docs/` folder as a Git submodule and indexes it in the `llms.txt` catalog. |
+
+## Where to go next
+
+- [Architecture](./architecture) — data flows, schema boundaries, and security invariants.
+- [Setup](./setup) — zero-secret local setup and pre-PR verification.
