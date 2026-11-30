@@ -3,11 +3,7 @@
 import { useState, useTransition, useEffect, useRef } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
+import { Popover } from "@/components/canopy/primitives"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -330,7 +326,7 @@ export function UserNav({ initialUserContext, className }: UserNavProps) {
 
         <a
           href={loginUrl}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-950/40 px-3 py-1.5 text-xs font-semibold text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.15)] transition-all duration-150 hover:bg-cyan-900/50 hover:text-cyan-200"
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-950/40 px-3 py-1.5 text-xs font-semibold text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.15)] transition-all duration-150 hover:bg-cyan-900/50 hover:text-cyan-200"
         >
           <LogIn className="h-3.5 w-3.5" />
           <span>Sign In</span>
@@ -348,11 +344,18 @@ export function UserNav({ initialUserContext, className }: UserNavProps) {
 
   return (
     <div className={cn("flex shrink-0 items-center gap-2", className)}>
-      <Popover open={isOpen} onOpenChange={setIsOpen}>
-        <PopoverTrigger
-          className="group relative flex cursor-pointer items-center gap-2 rounded-xl border border-cyan-500/30 bg-slate-950/80 px-2 py-1 transition-all duration-200 hover:border-cyan-400/60 hover:bg-cyan-950/30 focus:ring-2 focus:ring-cyan-400 focus:outline-none"
-          aria-label="User Account Menu"
-        >
+      <Popover
+        isOpen={isOpen}
+        onOpenChange={setIsOpen}
+        placement="bottom-end"
+        offset={8}
+        className="w-80 overflow-hidden rounded-xl border border-cyan-500/30 bg-slate-950/95 p-0 text-slate-100 shadow-[0_0_35px_rgba(6,182,212,0.2)] backdrop-blur-xl"
+        trigger={
+          <button
+            type="button"
+            className="group relative flex cursor-pointer items-center gap-2 rounded-xl border border-cyan-500/30 bg-slate-950/80 px-2 py-1 transition-all duration-200 hover:border-cyan-400/60 hover:bg-cyan-950/30 focus:ring-2 focus:ring-cyan-400 focus:outline-none"
+            aria-label="User Account Menu"
+          >
           {/* Avatar Icon */}
           <div className="relative flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-500 to-teal-600 text-xs font-bold text-slate-950 shadow-sm">
             {initialLetter}
@@ -389,14 +392,9 @@ export function UserNav({ initialUserContext, className }: UserNavProps) {
               {userContext.isHumanVerified ? "Verified Human" : "Setup Needed"}
             </span>
           </div>
-        </PopoverTrigger>
-
-        <PopoverContent
-          align="end"
-          side="bottom"
-          sideOffset={8}
-          className="w-80 overflow-hidden rounded-xl border border-cyan-500/30 bg-slate-950/95 p-0 text-slate-100 shadow-[0_0_35px_rgba(6,182,212,0.2)] backdrop-blur-xl"
-        >
+          </button>
+        }
+      >
           {/* Popover Header */}
           <div className="space-y-3 border-b border-slate-800 bg-cyan-950/40 p-4">
             <div className="flex items-center justify-between">
@@ -540,7 +538,6 @@ export function UserNav({ initialUserContext, className }: UserNavProps) {
               </Button>
             </div>
           </div>
-        </PopoverContent>
       </Popover>
     </div>
   )

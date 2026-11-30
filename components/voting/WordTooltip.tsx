@@ -24,11 +24,7 @@
 "use client";
 
 import { useState, useRef, useCallback } from "react";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover } from "@/components/canopy/primitives";
 import { BookOpen, Loader2, AlertTriangle, Sparkles, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -150,20 +146,27 @@ export function WordTooltip({
   // Render
   // ---------------------------------------------------------------------------
   return (
-    <Popover open={isOpen} onOpenChange={handleOpenChange}>
-      <PopoverTrigger
-        className={cn(
-          // Styling: dotted underline signals "clickable glossary term"
-          // Primary color tint makes it subtle but distinct from regular links
-          "inline-flex cursor-pointer items-baseline gap-[2px]",
-          "text-primary underline decoration-dotted decoration-primary/50",
-          "underline-offset-2 transition-colors hover:decoration-primary",
-          "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-          "rounded-sm",
-          className,
-        )}
-        aria-label={`Learn what "${word}" means`}
-      >
+    <Popover
+      isOpen={isOpen}
+      onOpenChange={handleOpenChange}
+      placement="top"
+      offset={8}
+      className="w-72 p-0 shadow-lg"
+      trigger={
+        <button
+          type="button"
+          className={cn(
+            // Styling: dotted underline signals "clickable glossary term"
+            // Primary color tint makes it subtle but distinct from regular links
+            "inline-flex cursor-pointer items-baseline gap-[2px]",
+            "text-primary underline decoration-dotted decoration-primary/50",
+            "underline-offset-2 transition-colors hover:decoration-primary",
+            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            "rounded-sm",
+            className,
+          )}
+          aria-label={`Learn what "${word}" means`}
+        >
         {children}
         {/* Superscript "?" badge — signals interactivity without cluttering prose */}
         <sup
@@ -172,14 +175,9 @@ export function WordTooltip({
         >
           ?
         </sup>
-      </PopoverTrigger>
-
-      <PopoverContent
-        side="top"
-        align="center"
-        sideOffset={8}
-        className="w-72 p-0 shadow-lg"
-      >
+        </button>
+      }
+    >
         {/* Header */}
         <div className="flex items-center gap-2 border-b px-4 py-2.5 bg-muted/40">
           <BookOpen className="h-3.5 w-3.5 text-primary flex-shrink-0" />
@@ -244,7 +242,6 @@ export function WordTooltip({
             </div>
           )}
         </div>
-      </PopoverContent>
     </Popover>
   );
 }

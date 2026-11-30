@@ -204,8 +204,8 @@ export default async function Page() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950/90 py-6 text-center text-xs text-slate-500">
-        <p>
+      <footer className="border-t border-slate-900 bg-slate-950/90 px-4 py-6 text-center text-xs text-slate-400">
+        <p className="mx-auto max-w-2xl">
           The Votary • Powered by Project Valerie • Dual-axis Likert (-2 to +2) &amp; Confidence (0% to
           100%) bivariate architecture with real-time SHA-256 caching.
         </p>
