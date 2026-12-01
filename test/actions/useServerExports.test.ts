@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 
 // Provide minimal Next.js stubs so importing action modules mirrors server-action loading
 // without requiring a live Next.js request context.
@@ -32,40 +33,95 @@ function collectTsFiles(dir: string, acc: string[] = []): string[] {
   return acc;
 }
 
-function hasUseServerDirective(source: string): boolean {
-  const stripped = source.replace(/^\s*(?:\/\*[\s\S]*?\*\/\s*|\/\/[^\n]*\n\s*)*/g, "");
-  return /^(['"])use server\1\s*;?/.test(stripped);
+function inspectUseServerDirective(
+  source: string,
+  fileName = "module.ts"
+): {
+  inDirectivePrologue: boolean;
+  misplacedTopLevelDirective: boolean;
+} {
+  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false);
+  let inPrologue = true;
+  let inDirectivePrologue = false;
+  let misplacedTopLevelDirective = false;
+
+  for (const stmt of sourceFile.statements) {
+    const isStringDirective =
+      ts.isExpressionStatement(stmt) && ts.isStringLiteral(stmt.expression);
+
+    if (inPrologue && isStringDirective) {
+      if (stmt.expression.text === "use server") {
+        inDirectivePrologue = true;
+      }
+      continue;
+    }
+
+    inPrologue = false;
+    if (isStringDirective && stmt.expression.text === "use server") {
+      misplacedTopLevelDirective = true;
+    }
+  }
+
+  return { inDirectivePrologue, misplacedTopLevelDirective };
 }
 
 describe('"use server" module export validation', () => {
   const allFiles = SCAN_DIRS.flatMap((d) => collectTsFiles(path.join(ROOT_DIR, d)));
-  const useServerFiles = allFiles.filter((filePath) =>
-    hasUseServerDirective(fs.readFileSync(filePath, "utf-8"))
-  );
+  const inspectedModules = allFiles.map((filePath) => {
+    const relPath = path.relative(ROOT_DIR, filePath).replace(/\\/g, "/");
+    const source = fs.readFileSync(filePath, "utf-8");
+    return {
+      filePath,
+      relPath,
+      ...inspectUseServerDirective(source, relPath),
+    };
+  });
 
-  it("covers every 'use server' module in the repository", () => {
-    const relPaths = useServerFiles
-      .map((f) => path.relative(ROOT_DIR, f).replace(/\\/g, "/"))
-      .sort();
+  const useServerModules = inspectedModules
+    .filter((m) => m.inDirectivePrologue)
+    .sort((a, b) => a.relPath.localeCompare(b.relPath));
 
-    expect(relPaths).toEqual([
-      "app/actions/auth.ts",
-      "app/actions/valerieClusterActions.ts",
-      "app/actions/valerieDigestActions.ts",
-      "app/actions/valerieFlagActions.ts",
-      "app/actions/valerieLocaleActions.ts",
-      "app/actions/valeriePacketActions.ts",
-      "app/actions/valerieSettingsActions.ts",
-      "app/actions/valerieVoteActions.ts",
-      "app/actions/vote.ts",
-    ]);
+  const loadUseServerModules = () =>
+    Promise.all(
+      useServerModules.map(async ({ filePath, relPath }) => ({
+        relPath,
+        mod: (await import(/* @vite-ignore */ filePath)) as Record<string, unknown>,
+      }))
+    );
+
+  it("recognizes 'use server' in any directive prologue position and flags misplaced directives", () => {
+    expect(inspectUseServerDirective('"use server";\nexport async function a() {}')).toEqual({
+      inDirectivePrologue: true,
+      misplacedTopLevelDirective: false,
+    });
+    expect(
+      inspectUseServerDirective('// comment\n"use strict";\n\'use server\';\nexport async function a() {}')
+    ).toEqual({
+      inDirectivePrologue: true,
+      misplacedTopLevelDirective: false,
+    });
+    expect(
+      inspectUseServerDirective('import { foo } from "./foo";\n"use server";\nexport async function a() {}')
+    ).toEqual({
+      inDirectivePrologue: false,
+      misplacedTopLevelDirective: true,
+    });
+  });
+
+  it("discovers 'use server' modules in the repository without misplaced top-level directives", () => {
+    const misplaced = inspectedModules
+      .filter((m) => m.misplacedTopLevelDirective)
+      .map((m) => m.relPath);
+
+    expect(allFiles.length).toBeGreaterThan(0);
+    expect(useServerModules.length).toBeGreaterThan(0);
+    expect(misplaced).toEqual([]);
   });
 
   it("ensures 'use server' files do not contain forbidden exports (re-exports, constants, sync functions)", () => {
     const violations: string[] = [];
 
-    for (const filePath of useServerFiles) {
-      const rel = path.relative(ROOT_DIR, filePath).replace(/\\/g, "/");
+    for (const { filePath, relPath } of useServerModules) {
       const lines = fs.readFileSync(filePath, "utf-8").split(/\r?\n/);
 
       lines.forEach((line, idx) => {
@@ -80,7 +136,7 @@ describe('"use server" module export validation', () => {
           return;
         }
 
-        violations.push(`${rel}:${idx + 1}: ${trimmed}`);
+        violations.push(`${relPath}:${idx + 1}: ${trimmed}`);
       });
     }
 
@@ -88,40 +144,46 @@ describe('"use server" module export validation', () => {
   });
 
   it("loads every 'use server' action module cleanly and confirms all runtime exports are async functions", async () => {
-    const modules = await Promise.all([
-      import("@/app/actions/auth"),
-      import("@/app/actions/valerieClusterActions"),
-      import("@/app/actions/valerieDigestActions"),
-      import("@/app/actions/valerieFlagActions"),
-      import("@/app/actions/valerieLocaleActions"),
-      import("@/app/actions/valeriePacketActions"),
-      import("@/app/actions/valerieSettingsActions"),
-      import("@/app/actions/valerieVoteActions"),
-      import("@/app/actions/vote"),
-    ]);
+    const modules = await loadUseServerModules();
 
-    for (const mod of modules) {
+    expect(modules).toHaveLength(useServerModules.length);
+
+    for (const { relPath, mod } of modules) {
       const entries = Object.entries(mod);
-      expect(entries.length).toBeGreaterThan(0);
+      expect(entries.length, `${relPath} should export at least one action`).toBeGreaterThan(0);
 
       for (const [exportName, val] of entries) {
-        expect(typeof val, `${exportName} should be a function`).toBe("function");
+        expect(typeof val, `${relPath}:${exportName} should be a function`).toBe("function");
         expect(
           (val as { constructor?: { name?: string } }).constructor?.name,
-          `${exportName} should be an AsyncFunction`
+          `${relPath}:${exportName} should be an AsyncFunction`
         ).toBe("AsyncFunction");
       }
     }
   });
 
-  it("loads app/actions/vote.ts without supabase mocks and executes unauthenticated guard cleanly", async () => {
+  it("loads the discovered voting action module without supabase mocks and executes unauthenticated guard cleanly", async () => {
     const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const prevKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "example-anon-key";
 
     try {
-      const { submitVote, castVote } = await import("@/app/actions/vote");
+      const modules = await loadUseServerModules();
+      const voteModule = modules.find(
+        ({ mod }) => typeof mod.submitVote === "function" && typeof mod.castVote === "function"
+      );
+      expect(voteModule, "Expected a discovered 'use server' module exporting submitVote and castVote").toBeDefined();
+
+      type VoteAction = (input: {
+        pollId: string;
+        likertScore: number;
+        confidenceScore: number;
+      }) => Promise<{ success: boolean; error?: string }>;
+
+      const submitVote = voteModule!.mod.submitVote as VoteAction;
+      const castVote = voteModule!.mod.castVote as VoteAction;
+
       const res1 = await submitVote({
         pollId: "322c09d3-0434-42c5-89b4-65c672fd622b",
         likertScore: 2,
