@@ -418,6 +418,20 @@ describe("TASK-VAL-VERIFY-UI-WCAG-SPACE: De-Cramp Menu, Contrast & Inline Gate",
     expect(ctaButton).toHaveClass("focus-visible:ring-2")
   })
 
+  it("moves focus into the UserNav popover when opened", async () => {
+    render(<UserNav initialUserContext={unverifiedContext} />)
+
+    const trigger = screen.getByRole("button", { name: /User Account Menu/i })
+    trigger.focus()
+    fireEvent.click(trigger)
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole("link", { name: /Confirm Identity on Hub/i })
+      )
+    })
+  })
+
   it("declutters top Header by omitting debug icon pills", () => {
     render(<Header userContext={unverifiedContext} />)
 

@@ -1,6 +1,4 @@
 {
-  "title": "valerie",
-  "pages": [
-    "index"
-  ]
+  "title": "Valerie (The Votary)",
+  "pages": ["index", "architecture", "setup"]
 }
