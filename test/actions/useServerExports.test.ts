@@ -39,33 +39,23 @@ function hasUseServerDirective(source: string): boolean {
 
 describe('"use server" module export validation', () => {
   const allFiles = SCAN_DIRS.flatMap((d) => collectTsFiles(path.join(ROOT_DIR, d)));
-  const useServerFiles = allFiles.filter((filePath) =>
-    hasUseServerDirective(fs.readFileSync(filePath, "utf-8"))
-  );
+  const useServerModules = allFiles
+    .filter((filePath) => hasUseServerDirective(fs.readFileSync(filePath, "utf-8")))
+    .map((filePath) => ({
+      filePath,
+      relPath: path.relative(ROOT_DIR, filePath).replace(/\\/g, "/"),
+    }))
+    .sort((a, b) => a.relPath.localeCompare(b.relPath));
 
-  it("covers every 'use server' module in the repository", () => {
-    const relPaths = useServerFiles
-      .map((f) => path.relative(ROOT_DIR, f).replace(/\\/g, "/"))
-      .sort();
-
-    expect(relPaths).toEqual([
-      "app/actions/auth.ts",
-      "app/actions/valerieClusterActions.ts",
-      "app/actions/valerieDigestActions.ts",
-      "app/actions/valerieFlagActions.ts",
-      "app/actions/valerieLocaleActions.ts",
-      "app/actions/valeriePacketActions.ts",
-      "app/actions/valerieSettingsActions.ts",
-      "app/actions/valerieVoteActions.ts",
-      "app/actions/vote.ts",
-    ]);
+  it("discovers 'use server' modules in the repository", () => {
+    expect(useServerModules.length).toBeGreaterThan(0);
+    expect(useServerModules.map((m) => m.relPath)).toContain("app/actions/vote.ts");
   });
 
   it("ensures 'use server' files do not contain forbidden exports (re-exports, constants, sync functions)", () => {
     const violations: string[] = [];
 
-    for (const filePath of useServerFiles) {
-      const rel = path.relative(ROOT_DIR, filePath).replace(/\\/g, "/");
+    for (const { filePath, relPath } of useServerModules) {
       const lines = fs.readFileSync(filePath, "utf-8").split(/\r?\n/);
 
       lines.forEach((line, idx) => {
@@ -80,7 +70,7 @@ describe('"use server" module export validation', () => {
           return;
         }
 
-        violations.push(`${rel}:${idx + 1}: ${trimmed}`);
+        violations.push(`${relPath}:${idx + 1}: ${trimmed}`);
       });
     }
 
@@ -88,27 +78,24 @@ describe('"use server" module export validation', () => {
   });
 
   it("loads every 'use server' action module cleanly and confirms all runtime exports are async functions", async () => {
-    const modules = await Promise.all([
-      import("@/app/actions/auth"),
-      import("@/app/actions/valerieClusterActions"),
-      import("@/app/actions/valerieDigestActions"),
-      import("@/app/actions/valerieFlagActions"),
-      import("@/app/actions/valerieLocaleActions"),
-      import("@/app/actions/valeriePacketActions"),
-      import("@/app/actions/valerieSettingsActions"),
-      import("@/app/actions/valerieVoteActions"),
-      import("@/app/actions/vote"),
-    ]);
+    const modules = await Promise.all(
+      useServerModules.map(async ({ filePath, relPath }) => ({
+        relPath,
+        mod: (await import(/* @vite-ignore */ filePath)) as Record<string, unknown>,
+      }))
+    );
 
-    for (const mod of modules) {
+    expect(modules).toHaveLength(useServerModules.length);
+
+    for (const { relPath, mod } of modules) {
       const entries = Object.entries(mod);
-      expect(entries.length).toBeGreaterThan(0);
+      expect(entries.length, `${relPath} should export at least one action`).toBeGreaterThan(0);
 
       for (const [exportName, val] of entries) {
-        expect(typeof val, `${exportName} should be a function`).toBe("function");
+        expect(typeof val, `${relPath}:${exportName} should be a function`).toBe("function");
         expect(
           (val as { constructor?: { name?: string } }).constructor?.name,
-          `${exportName} should be an AsyncFunction`
+          `${relPath}:${exportName} should be an AsyncFunction`
         ).toBe("AsyncFunction");
       }
     }
