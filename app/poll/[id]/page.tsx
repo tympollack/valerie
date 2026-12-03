@@ -44,6 +44,11 @@ export default async function PollPage({
     lockedUntil?: string | null;
     comment?: string | null;
   } | null = null;
+  let userChallenge: {
+    flagReason: string;
+    suggestedAxisComment?: string | null;
+    lockedUntil?: string | null;
+  } | null = null;
 
   try {
     const supabase = await createClient();
@@ -61,13 +66,22 @@ export default async function PollPage({
     }
 
     if (userContext.authenticated && userContext.userId) {
-      const { data: existingVote } = await supabase
-        .schema("valerie")
-        .from("poll_responses")
-        .select("likert_score, confidence_score, locked_until, comment")
-        .eq("poll_id", id)
-        .eq("user_id", userContext.userId)
-        .maybeSingle();
+      const [{ data: existingVote }, { data: existingFlag }] = await Promise.all([
+        supabase
+          .schema("valerie")
+          .from("poll_responses")
+          .select("likert_score, confidence_score, locked_until, comment")
+          .eq("poll_id", id)
+          .eq("user_id", userContext.userId)
+          .maybeSingle(),
+        supabase
+          .schema("valerie")
+          .from("poll_flags")
+          .select("flag_reason, suggested_axis_comment, locked_until")
+          .eq("poll_id", id)
+          .eq("user_id", userContext.userId)
+          .maybeSingle(),
+      ]);
 
       if (existingVote) {
         userVote = {
@@ -75,6 +89,14 @@ export default async function PollPage({
           confidenceScore: existingVote.confidence_score,
           lockedUntil: existingVote.locked_until,
           comment: existingVote.comment ?? undefined,
+        };
+      }
+
+      if (existingFlag) {
+        userChallenge = {
+          flagReason: existingFlag.flag_reason,
+          suggestedAxisComment: existingFlag.suggested_axis_comment ?? undefined,
+          lockedUntil: existingFlag.locked_until,
         };
       }
 
@@ -136,6 +158,7 @@ export default async function PollPage({
               historicalZScore={historicalZScore}
               historicalBaseline={historicalBaseline}
               initialVote={userVote}
+              initialChallenge={userChallenge}
               userContext={userContext}
             />
           ) : (
@@ -147,12 +170,18 @@ export default async function PollPage({
               <p className="mt-1 text-sm text-slate-400">
                 This deliberation item is either unavailable or has concluded.
               </p>
-              <div className="mt-5">
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <Link
+                  href="/my-ballots"
+                  className="inline-flex min-h-[44px] items-center rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-md hover:bg-cyan-500"
+                >
+                  View My Ballots
+                </Link>
                 <Link
                   href="/"
-                  className="inline-flex items-center rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-md hover:bg-cyan-500"
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-700 bg-slate-900/70 px-4 py-2 text-sm font-semibold text-slate-200 hover:border-cyan-500/40"
                 >
-                  View Active Polls
+                  Back to Deliberation
                 </Link>
               </div>
             </div>

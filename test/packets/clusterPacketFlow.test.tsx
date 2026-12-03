@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { BivariatePollCard } from "@/components/valerie/BivariatePollCard";
+import { ChapterEndCard } from "@/components/valerie/ChapterEndCard";
 
 const mockCastVote = vi.fn();
 const mockSubmitVote = vi.fn();
@@ -83,10 +84,11 @@ describe("BivariatePollCard Sequential Packet Flow & Cadence Off-Ramp", () => {
       fireEvent.click(commitBtn1);
     });
 
-    // Verify PacketProgressBanner is displayed for Step 2
+    // Verify PacketProgressBanner is displayed for Step 2 (not off-by-one Step 1)
     await waitFor(() => {
       expect(screen.getByTestId("packet-progress-banner")).toBeInTheDocument();
     });
+    expect(screen.getByTestId("packet-progress-banner")).toHaveTextContent("Up Next: Step 2 of 3");
     expect(screen.getByText(/Should municipal bus lanes be expanded on Main St\?/i)).toBeInTheDocument();
 
     // Click Continue to advance to Step 2
@@ -107,10 +109,11 @@ describe("BivariatePollCard Sequential Packet Flow & Cadence Off-Ramp", () => {
       fireEvent.click(commitBtn2);
     });
 
-    // Verify PacketProgressBanner is displayed for Step 3
+    // Verify PacketProgressBanner is displayed for Step 3 (not off-by-one Step 2)
     await waitFor(() => {
       expect(screen.getByTestId("packet-progress-banner")).toBeInTheDocument();
     });
+    expect(screen.getByTestId("packet-progress-banner")).toHaveTextContent("Up Next: Step 3 of 3");
     expect(screen.getByText(/Should congestion fees apply to commercial delivery vans\?/i)).toBeInTheDocument();
 
     // Click Continue to advance to Step 3
@@ -146,9 +149,16 @@ describe("BivariatePollCard Sequential Packet Flow & Cadence Off-Ramp", () => {
     expect(screen.getByRole("link", { name: /Explore Community Results/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Explore Community Results/i })).toHaveAttribute(
       "href",
-      "/poll/poll-companion-2"
+      "/my-ballots"
     );
   }, 15000);
+
+  it("routes ChapterEndCard Explore Community Results directly to /my-ballots without redirect loop", () => {
+    render(<ChapterEndCard totalCompleted={3} />);
+
+    const link = screen.getByRole("link", { name: /Explore Community Results/i });
+    expect(link).toHaveAttribute("href", "/my-ballots");
+  });
 
   it("completes single-measure packet cleanly when packetId is provided", async () => {
     const onPacketComplete = vi.fn();

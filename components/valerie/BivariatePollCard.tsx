@@ -62,6 +62,12 @@ export interface InitialVoteData {
   comment?: string | null
 }
 
+export interface InitialChallengeData {
+  flagReason: string
+  suggestedAxisComment?: string | null
+  lockedUntil?: string | null
+}
+
 export interface BivariatePollCardProps {
   pollId?: string
   questionText?: string
@@ -70,6 +76,7 @@ export interface BivariatePollCardProps {
   packetId?: string
   isSurge?: boolean
   initialVote?: InitialVoteData | null
+  initialChallenge?: InitialChallengeData | null
   onPacketComplete?: () => void
   onVoteSuccess?: (vote: BivariateVote) => void
   onFlagSuccess?: (challenge: { flagReason: string; suggestedAxisComment?: string }) => void
@@ -88,6 +95,11 @@ export interface BivariatePollCardProps {
 // BivariatePollCard Component
 // =============================================================================
 
+function formatActionError(err: unknown, fallback: string, serverMsg: string): string {
+  const msg = err instanceof Error ? err.message : fallback
+  return msg.includes("Server Components render") || msg.includes("digest") ? serverMsg : msg
+}
+
 export function BivariatePollCard({
   pollId = "",
   questionText = "",
@@ -96,6 +108,7 @@ export function BivariatePollCard({
   packetId,
   isSurge = false,
   initialVote,
+  initialChallenge,
   onPacketComplete,
   onVoteSuccess,
   onFlagSuccess,
@@ -146,15 +159,24 @@ export function BivariatePollCard({
   const [hasInteractedLikert, setHasInteractedLikert] = useState<boolean>(Boolean(initialVote))
 
   // --- Submission & Commit-and-Reveal state
-  const [isSubmitted, setIsSubmitted] = useState<boolean>(Boolean(initialVote))
-  const [lockedUntil, setLockedUntil] = useState<string | undefined>(initialVote?.lockedUntil ?? undefined)
+  const [isSubmitted, setIsSubmitted] = useState<boolean>(Boolean(initialVote || initialChallenge))
+  const [lockedUntil, setLockedUntil] = useState<string | undefined>(
+    initialVote?.lockedUntil ?? initialChallenge?.lockedUntil ?? undefined
+  )
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false)
   const [userChallenge, setUserChallenge] = useState<{
     flagReason: string
     suggestedAxisComment?: string
-  } | null>(null)
+  } | null>(
+    initialChallenge
+      ? {
+          flagReason: initialChallenge.flagReason,
+          suggestedAxisComment: initialChallenge.suggestedAxisComment ?? undefined,
+        }
+      : null
+  )
   const [isFlagPending, startFlagTransition] = useTransition()
   const [returnUrl, setReturnUrl] = useState("")
 
@@ -270,18 +292,13 @@ export function BivariatePollCard({
           setErrorMsg(result.error || "Failed to commit vote.")
         }
       } catch (err) {
-        let errorText =
-          err instanceof Error
-            ? err.message
-            : "Failed to commit vote. Please try again."
-        if (
-          errorText.includes("Server Components render") ||
-          errorText.includes("digest")
-        ) {
-          errorText =
+        setErrorMsg(
+          formatActionError(
+            err,
+            "Failed to commit vote. Please try again.",
             "An unexpected server error occurred while committing your vote. Please try again."
-        }
-        setErrorMsg(errorText)
+          )
+        )
       }
     })
   }, [
@@ -333,18 +350,13 @@ export function BivariatePollCard({
             setErrorMsg(result.error || "Failed to record premise challenge.")
           }
         } catch (err) {
-          let errorText =
-            err instanceof Error
-              ? err.message
-              : "Failed to record premise challenge. Please try again."
-          if (
-            errorText.includes("Server Components render") ||
-            errorText.includes("digest")
-          ) {
-            errorText =
+          setErrorMsg(
+            formatActionError(
+              err,
+              "Failed to record premise challenge. Please try again.",
               "An unexpected server error occurred while recording your challenge. Please try again."
-          }
-          setErrorMsg(errorText)
+            )
+          )
         }
       })
     },
@@ -366,6 +378,7 @@ export function BivariatePollCard({
           message="You have weighed in on all active measures in this district today. Your voice is sealed."
           totalCompleted={totalPacketPolls}
           pollId={currentPollId || pollId}
+          resultsHref="/my-ballots"
         />
       </div>
     )
@@ -703,7 +716,7 @@ export function BivariatePollCard({
             <div className="space-y-6">
               {hasNextCompanion && nextCompanion && (
                 <PacketProgressBanner
-                  currentStep={activePacketIndex + 1}
+                  currentStep={activePacketIndex + 2}
                   totalSteps={totalPacketPolls}
                   nextPollTitle={nextCompanion.questionText || nextCompanion.question_text || "Next District Measure"}
                   onAdvance={handleAdvanceNextCompanion}
