@@ -47,6 +47,10 @@ export const siteConfig: SiteConfig = {
       href: "/",
     },
     {
+      title: "My Ballots",
+      href: "/my-ballots",
+    },
+    {
       title: "Settings",
       href: "/settings",
     },

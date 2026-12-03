@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Loader2,
+  ScrollText,
 } from "lucide-react"
 import { type UserContext, signOutAction, revalidateUserContextAction } from "@/app/actions/auth"
 import { useAuth } from "@/components/auth/AuthProvider"
@@ -493,6 +494,18 @@ export function UserNav({ initialUserContext, className }: UserNavProps) {
 
             {/* Menu Links */}
             <div className="space-y-1 border-t border-slate-800/80 pt-1">
+              <Link
+                href="/my-ballots"
+                onClick={() => setIsOpen(false)}
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-slate-300 transition-colors hover:bg-slate-900 hover:text-slate-100"
+              >
+                <div className="flex items-center gap-2">
+                  <ScrollText className="h-3.5 w-3.5 text-cyan-400" />
+                  <span>My Ballots Ledger</span>
+                </div>
+                <span className="text-[10px] text-slate-500">Receipts</span>
+              </Link>
+
               <Link
                 href="/settings"
                 onClick={() => setIsOpen(false)}

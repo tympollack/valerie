@@ -112,8 +112,9 @@ export function Header({
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium transition-colors",
+                    "whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium transition-colors",
                     isActive
                       ? "border border-cyan-500/40 bg-cyan-950/70 text-cyan-300 shadow-[0_0_10px_rgba(6,182,212,0.2)]"
                       : "text-slate-400 hover:border-slate-700 hover:text-slate-200"
