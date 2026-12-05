@@ -345,4 +345,57 @@ describe("BivariatePollCard Component", () => {
 
     expect(screen.getByTestId("stance-relative-weight")).toHaveTextContent("Standard Civic Stance");
   });
+
+  it("batch-fetches cached terms and highlights matching proposition words with dotted underline", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        definitions: {
+          reciprocity:
+            "Reciprocity is a principle where two parties exchange mutual concessions.",
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-reciprocity"
+          questionText="Governments should adhere to principles of reciprocity in international relations."
+        />
+      );
+
+      await waitFor(() => {
+        expect(mockFetch).toHaveBeenCalledWith(
+          expect.stringMatching(/^\/api\/simplify-word\?words=.*&level=general$/)
+        );
+      });
+
+      const termButton = await screen.findByRole("button", {
+        name: "reciprocity",
+      });
+      expect(termButton).toHaveClass("decoration-dotted", "decoration-cyan-400");
+
+      // Inspecting the term displays the definition callout without extra POST
+      fireEvent.click(termButton);
+
+      const callout = await screen.findByTestId("active-term-definition");
+      expect(callout).toHaveTextContent("reciprocity:");
+      expect(callout).toHaveTextContent(
+        "Reciprocity is a principle where two parties exchange mutual concessions."
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Closing the callout dismisses it
+      fireEvent.click(
+        screen.getByRole("button", { name: /Close term definition/i })
+      );
+      expect(
+        screen.queryByTestId("active-term-definition")
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
