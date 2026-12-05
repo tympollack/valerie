@@ -99,20 +99,36 @@ export default async function Page() {
 
       if (isDistrictCompleted) {
         const since24hIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
-        const { count, data: latestResponse } = await supabase
-          .schema("valerie")
-          .from("poll_responses")
-          .select("poll_id", { count: "exact" })
-          .eq("user_id", userContext.userId)
-          .gte("created_at", since24hIso)
-          .order("created_at", { ascending: false })
-          .limit(1)
+        const [
+          { count: voteCount, data: latestResponse },
+          { count: flagCount, data: latestFlag },
+        ] = await Promise.all([
+          supabase
+            .schema("valerie")
+            .from("poll_responses")
+            .select("poll_id", { count: "exact" })
+            .eq("user_id", userContext.userId)
+            .gte("created_at", since24hIso)
+            .order("created_at", { ascending: false })
+            .limit(1),
+          supabase
+            .schema("valerie")
+            .from("poll_flags")
+            .select("poll_id", { count: "exact" })
+            .eq("user_id", userContext.userId)
+            .gte("created_at", since24hIso)
+            .order("created_at", { ascending: false })
+            .limit(1),
+        ])
 
-        if (typeof count === "number" && count > 0) {
-          completedVoterCount = count
+        const totalRecent = (voteCount ?? 0) + (flagCount ?? 0)
+        if (totalRecent > 0) {
+          completedVoterCount = totalRecent
         }
         if (Array.isArray(latestResponse) && latestResponse.length > 0) {
           completedDistrictPollId = latestResponse[0].poll_id
+        } else if (Array.isArray(latestFlag) && latestFlag.length > 0) {
+          completedDistrictPollId = latestFlag[0].poll_id
         } else {
           // Fallback to most recent vote if no votes within last 24h window
           const { data: fallbackResponse } = await supabase
@@ -177,7 +193,7 @@ export default async function Page() {
               message="You have weighed in on all active measures in this district today. Your voice is sealed."
               totalCompleted={completedVoterCount || 3}
               pollId={completedDistrictPollId}
-              resultsHref={completedDistrictPollId ? `/poll/${completedDistrictPollId}` : "/polls"}
+              resultsHref="/my-ballots"
             />
           ) : (
             <div className="rounded-2xl border border-slate-800/80 bg-slate-950/80 p-8 text-center backdrop-blur-xl space-y-4 shadow-[0_0_25px_rgba(6,182,212,0.05)]">

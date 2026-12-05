@@ -39,6 +39,21 @@ export interface PremiseChallenge {
   suggestedAxisComment?: string;
 }
 
+export interface RevealGateCommunityBucket {
+  likertScore: number;
+  voteCount: number;
+  avgConfidence: number;
+  pctOfTotal: number;
+}
+
+export interface RevealGateCommunityResults {
+  totalVotes: number;
+  meanLikert: number | null;
+  meanConfidence: number | null;
+  weightedSalience: number | null;
+  distribution: RevealGateCommunityBucket[];
+}
+
 export interface RevealGateProps {
   isSubmitted: boolean;
   lockedUntil?: string;    // ISO 8601 string
@@ -49,6 +64,7 @@ export interface RevealGateProps {
   suggestedAxisComment?: string;
   pollQuestion?: string;
   totalVotesCount?: number;
+  communityResults?: RevealGateCommunityResults | null;
   className?: string;
   allowSimulation?: boolean; // Restricted strictly to preview/test harnesses
   flagStats?: {
@@ -148,7 +164,8 @@ export function RevealGate({
   flagReason,
   suggestedAxisComment,
   pollQuestion,
-  totalVotesCount = 401,
+  totalVotesCount,
+  communityResults,
   className,
   allowSimulation = false,
   flagStats,
@@ -223,6 +240,15 @@ export function RevealGate({
     if (c >= 26) return 1;
     return 0;
   }, [userVote]);
+
+  const hasServerResults = Boolean(communityResults && communityResults.totalVotes > 0);
+  const showSimulationMatrix =
+    !hasServerResults && communityResults === undefined && isSimulationAllowed;
+  const effectiveTotalVotes = hasServerResults
+    ? communityResults!.totalVotes
+    : showSimulationMatrix
+      ? (totalVotesCount ?? likertTotals.total)
+      : (totalVotesCount ?? 0);
 
   // ---------------------------------------------------------------------------
   // Case 1: Pre-submission (Blind Voting Banner)
@@ -335,8 +361,8 @@ export function RevealGate({
               </div>
             </div>
 
-            {/* Committed Coordinates Snapshot OR Challenge Details */}
-            {isChallenge ? (
+            {/* Committed Coordinates Snapshot & Challenge Details (rendered independently when both exist) */}
+            {isChallenge && (
               <div className="rounded-xl border border-amber-500/30 bg-slate-900/60 p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-medium text-slate-400">
@@ -375,43 +401,43 @@ export function RevealGate({
                   </div>
                 )}
               </div>
-            ) : (
-              userVote && (
-                <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-medium text-slate-400">
-                      Your Sentiment
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={cn(
-                          "font-mono text-base font-bold px-2.5 py-0.5 rounded-md border",
-                          LIKERT_INFO[userVote.likertScore]?.bg
-                        )}
-                      >
-                        {userVote.likertScore > 0 ? `+${userVote.likertScore}` : userVote.likertScore}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-200 truncate">
-                        {LIKERT_INFO[userVote.likertScore]?.label}
-                      </span>
-                    </div>
-                  </div>
+            )}
 
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-medium text-slate-400">
-                      Your Certainty
+            {userVote && (
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+                <div className="space-y-1">
+                  <span className="text-[11px] font-medium text-slate-400">
+                    Your Sentiment
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        "font-mono text-base font-bold px-2.5 py-0.5 rounded-md border",
+                        LIKERT_INFO[userVote.likertScore]?.bg
+                      )}
+                    >
+                      {userVote.likertScore > 0 ? `+${userVote.likertScore}` : userVote.likertScore}
                     </span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-base font-bold text-cyan-400 bg-cyan-950/60 px-2.5 py-0.5 rounded-md border border-cyan-500/30">
-                        {userVote.confidenceScore}%
-                      </span>
-                      <span className="text-xs text-slate-300">
-                        Confidence Gauge
-                      </span>
-                    </div>
+                    <span className="text-xs font-semibold text-slate-200 truncate">
+                      {LIKERT_INFO[userVote.likertScore]?.label}
+                    </span>
                   </div>
                 </div>
-              )
+
+                <div className="space-y-1">
+                  <span className="text-[11px] font-medium text-slate-400">
+                    Your Certainty
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-base font-bold text-cyan-400 bg-cyan-950/60 px-2.5 py-0.5 rounded-md border border-cyan-500/30">
+                      {userVote.confidenceScore}%
+                    </span>
+                    <span className="text-xs text-slate-300">
+                      Confidence Gauge
+                    </span>
+                  </div>
+                </div>
+              </div>
             )}
 
             {/* Countdown Display Card */}
@@ -498,167 +524,202 @@ export function RevealGate({
                   </Badge>
                 </div>
                 <p className="text-xs text-slate-400">
-                  {likertTotals.total.toLocaleString()} validated responses • 2D Sentiment × Certainty Mapping
+                  {hasServerResults
+                    ? `${communityResults!.totalVotes.toLocaleString()} validated responses • 2D Sentiment × Certainty Mapping`
+                    : showSimulationMatrix
+                      ? `${likertTotals.total.toLocaleString()} validated responses • 2D Sentiment × Certainty Mapping`
+                      : "Server-authorized community totals are unavailable or awaiting quorum."}
                 </p>
               </div>
 
               {/* Key Metrics Pill */}
-              <div className="flex items-center gap-2 self-start sm:self-auto bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-800 text-xs">
-                <Users className="h-3.5 w-3.5 text-cyan-400" />
-                <span className="text-slate-400">Consensus Index:</span>
-                <span className="font-mono font-bold text-cyan-300">78.4%</span>
-              </div>
+              {hasServerResults ? (
+                <div className="flex items-center gap-2 self-start sm:self-auto bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-800 text-xs">
+                  <Users className="h-3.5 w-3.5 text-cyan-400" />
+                  <span className="text-slate-400">Weighted Salience:</span>
+                  <span className="font-mono font-bold text-cyan-300">
+                    {communityResults!.weightedSalience !== null
+                      ? `${communityResults!.weightedSalience > 0 ? "+" : ""}${communityResults!.weightedSalience.toFixed(2)}`
+                      : "—"}
+                  </span>
+                </div>
+              ) : showSimulationMatrix ? (
+                <div className="flex items-center gap-2 self-start sm:self-auto bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-800 text-xs">
+                  <Users className="h-3.5 w-3.5 text-cyan-400" />
+                  <span className="text-slate-400">Consensus Index:</span>
+                  <span className="font-mono font-bold text-cyan-300">78.4%</span>
+                </div>
+              ) : null}
             </div>
 
-            {/* ── 2D Bivariate Grid (Heatmap Matrix) ────────────────────── */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-                  2D Sentiment × Conviction Density Matrix
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  Color intensity = Response density
-                </span>
-              </div>
+            {showSimulationMatrix && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
+                    2D Sentiment × Conviction Density Matrix
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    Color intensity = Response density
+                  </span>
+                </div>
 
-              <div className="overflow-x-auto pb-2">
-                <div className="min-w-[500px] rounded-xl border border-slate-800 bg-slate-900/40 p-4 space-y-2">
-                  {/* Grid Rows (Confidence Bands Y-Axis) */}
-                  {CONFIDENCE_BANDS.map((bandInfo) => (
-                    <div key={bandInfo.band} className="flex items-center gap-2">
-                      {/* Y-axis Label */}
-                      <div className="w-24 shrink-0 text-right pr-2">
-                        <p className="text-[11px] font-mono font-medium text-slate-300">{bandInfo.label}</p>
-                        <p className="text-[9px] text-slate-400">{bandInfo.sub}</p>
-                      </div>
-
-                      {/* 5 Likert Columns for this band */}
-                      <div className="grid grid-cols-5 gap-2 flex-1">
-                        {[-2, -1, 0, 1, 2].map((likertVal) => {
-                          const cell = INITIAL_BIVARIATE_MATRIX.find(
-                            (c) => c.likert === likertVal && c.confidenceBand === bandInfo.band
-                          );
-                          const count = cell ? cell.count : 0;
-                          const intensityRatio = count / maxCellCount;
-                          const isUserPoint =
-                            userVote &&
-                            userVote.likertScore === likertVal &&
-                            userConfidenceBand === bandInfo.band;
-
-                          return (
-                            <div
-                              key={likertVal}
-                              className={cn(
-                                "relative flex h-12 flex-col items-center justify-center rounded-lg border transition-all duration-200",
-                                isUserPoint
-                                  ? "border-cyan-400 ring-2 ring-cyan-400/50 shadow-[0_0_20px_rgba(6,182,212,0.4)] z-10"
-                                  : "border-slate-800/80 hover:border-slate-700"
-                              )}
-                              style={{
-                                backgroundColor: isUserPoint
-                                  ? "rgba(6, 182, 212, 0.35)"
-                                  : `rgba(6, 182, 212, ${Math.max(0.04, intensityRatio * 0.45)})`,
-                              }}
-                            >
-                              <span className="font-mono text-xs font-bold text-slate-100 tabular-nums">
-                                {count}
-                              </span>
-                              <span className="text-[9px] text-cyan-300/80">
-                                {Math.round((count / likertTotals.total) * 100)}%
-                              </span>
-
-                              {/* Glowing User Coordinate Pin */}
-                              {isUserPoint && (
-                                <span className="absolute -top-2.5 bg-cyan-400 text-slate-950 font-extrabold text-[8px] px-1.5 py-0.2 rounded-full uppercase tracking-tighter shadow-md">
-                                  YOU
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-
-                  {/* X-axis Column Headers (Likert Scale) */}
-                  <div className="flex items-center gap-2 pt-2 border-t border-slate-800/80">
-                    <div className="w-24 shrink-0 text-right pr-2 text-[10px] font-semibold uppercase text-slate-400">
-                      Likert →
-                    </div>
-                    <div className="grid grid-cols-5 gap-2 flex-1 text-center">
-                      {[-2, -1, 0, 1, 2].map((val) => (
-                        <div key={val} className="space-y-0.5">
-                          <span className={cn("text-xs font-mono font-bold", LIKERT_INFO[val]?.text)}>
-                            {val > 0 ? `+${val}` : val}
-                          </span>
-                          <p className="text-[9px] text-slate-400 truncate">
-                            {LIKERT_INFO[val]?.short}
-                          </p>
+                <div className="overflow-x-auto pb-2">
+                  <div className="min-w-[500px] rounded-xl border border-slate-800 bg-slate-900/40 p-4 space-y-2">
+                    {CONFIDENCE_BANDS.map((bandInfo) => (
+                      <div key={bandInfo.band} className="flex items-center gap-2">
+                        <div className="w-24 shrink-0 text-right pr-2">
+                          <p className="text-[11px] font-mono font-medium text-slate-300">{bandInfo.label}</p>
+                          <p className="text-[9px] text-slate-400">{bandInfo.sub}</p>
                         </div>
-                      ))}
+
+                        <div className="grid grid-cols-5 gap-2 flex-1">
+                          {[-2, -1, 0, 1, 2].map((likertVal) => {
+                            const cell = INITIAL_BIVARIATE_MATRIX.find(
+                              (c) => c.likert === likertVal && c.confidenceBand === bandInfo.band
+                            );
+                            const count = cell ? cell.count : 0;
+                            const intensityRatio = count / maxCellCount;
+                            const isUserPoint =
+                              userVote &&
+                              userVote.likertScore === likertVal &&
+                              userConfidenceBand === bandInfo.band;
+
+                            return (
+                              <div
+                                key={likertVal}
+                                className={cn(
+                                  "relative flex h-12 flex-col items-center justify-center rounded-lg border transition-all duration-200",
+                                  isUserPoint
+                                    ? "border-cyan-400 ring-2 ring-cyan-400/50 shadow-[0_0_20px_rgba(6,182,212,0.4)] z-10"
+                                    : "border-slate-800/80 hover:border-slate-700"
+                                )}
+                                style={{
+                                  backgroundColor: isUserPoint
+                                    ? "rgba(6, 182, 212, 0.35)"
+                                    : `rgba(6, 182, 212, ${Math.max(0.04, intensityRatio * 0.45)})`,
+                                }}
+                              >
+                                <span className="font-mono text-xs font-bold text-slate-100 tabular-nums">
+                                  {count}
+                                </span>
+                                <span className="text-[9px] text-cyan-300/80">
+                                  {Math.round((count / likertTotals.total) * 100)}%
+                                </span>
+
+                                {isUserPoint && (
+                                  <span className="absolute -top-2.5 bg-cyan-400 text-slate-950 font-extrabold text-[8px] px-1.5 py-0.2 rounded-full uppercase tracking-tighter shadow-md">
+                                    YOU
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-800/80">
+                      <div className="w-24 shrink-0 text-right pr-2 text-[10px] font-semibold uppercase text-slate-400">
+                        Likert →
+                      </div>
+                      <div className="grid grid-cols-5 gap-2 flex-1 text-center">
+                        {[-2, -1, 0, 1, 2].map((val) => (
+                          <div key={val} className="space-y-0.5">
+                            <span className={cn("text-xs font-mono font-bold", LIKERT_INFO[val]?.text)}>
+                              {val > 0 ? `+${val}` : val}
+                            </span>
+                            <p className="text-[9px] text-slate-400 truncate">
+                              {LIKERT_INFO[val]?.short}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* ── Marginal Sentiment Breakdown (Bar Chart) ─────────────── */}
-            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                  <BarChart3 className="h-3.5 w-3.5 text-cyan-400" />
-                  Marginal Sentiment Distribution
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  Categorical aggregation
-                </span>
-              </div>
+            {(hasServerResults || showSimulationMatrix) ? (
+              <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                    <BarChart3 className="h-3.5 w-3.5 text-cyan-400" />
+                    Marginal Sentiment Distribution
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {hasServerResults && communityResults!.meanConfidence !== null
+                      ? `Mean Certainty ${communityResults!.meanConfidence.toFixed(1)}%`
+                      : "Categorical aggregation"}
+                  </span>
+                </div>
 
-              <div className="space-y-2">
-                {[-2, -1, 0, 1, 2].map((val) => {
-                  const count = likertTotals.counts[val] || 0;
-                  const pct = Math.round((count / likertTotals.total) * 100);
-                  const isUserSelection = userVote && userVote.likertScore === val;
+                <div className="space-y-2">
+                  {[-2, -1, 0, 1, 2].map((val) => {
+                    const serverBucket = hasServerResults
+                      ? communityResults!.distribution.find((b) => b.likertScore === val)
+                      : undefined;
+                    const count = hasServerResults
+                      ? (serverBucket?.voteCount ?? 0)
+                      : (likertTotals.counts[val] || 0);
+                    const pct = hasServerResults
+                      ? Math.round(serverBucket?.pctOfTotal ?? 0)
+                      : Math.round((count / likertTotals.total) * 100);
+                    const isUserSelection = userVote && userVote.likertScore === val;
 
-                  return (
-                    <div key={val} className="flex items-center gap-3">
-                      <span className="w-28 shrink-0 text-right text-xs text-slate-300 truncate">
-                        {LIKERT_INFO[val]?.label}
-                        {isUserSelection && (
-                          <span className="ml-1 text-[9px] font-bold text-cyan-400">
-                            ★ YOU
-                          </span>
-                        )}
-                      </span>
-
-                      {/* Bar Track */}
-                      <div className="relative h-4 flex-1 overflow-hidden rounded-full bg-slate-800/80">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${pct}%` }}
-                          transition={{ duration: 0.8, ease: "easeOut" }}
-                          className={cn(
-                            "h-full rounded-full bg-gradient-to-r",
-                            LIKERT_INFO[val]?.color
+                    return (
+                      <div key={val} className="flex items-center gap-3">
+                        <span className="w-28 shrink-0 text-right text-xs text-slate-300 truncate">
+                          {LIKERT_INFO[val]?.label}
+                          {isUserSelection && (
+                            <span className="ml-1 text-[9px] font-bold text-cyan-400">
+                              ★ YOU
+                            </span>
                           )}
-                        />
-                      </div>
+                        </span>
 
-                      {/* Percentage */}
-                      <span className="w-10 shrink-0 text-right font-mono text-xs font-bold text-slate-300 tabular-nums">
-                        {pct}%
-                      </span>
-                    </div>
-                  );
-                })}
+                        <div className="relative h-4 flex-1 overflow-hidden rounded-full bg-slate-800/80">
+                          <motion.div
+                            initial={{ width: 0 }}
+                            animate={{ width: `${pct}%` }}
+                            transition={{ duration: 0.8, ease: "easeOut" }}
+                            className={cn(
+                              "h-full rounded-full bg-gradient-to-r",
+                              LIKERT_INFO[val]?.color
+                            )}
+                          />
+                        </div>
+
+                        <span className="w-10 shrink-0 text-right font-mono text-xs font-bold text-slate-300 tabular-nums">
+                          {pct}%
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div
+                data-testid="revealgate-results-unavailable"
+                className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 text-xs text-slate-300"
+              >
+                <span className="font-semibold text-slate-100">
+                  Community Bivariate Aggregates Unavailable
+                </span>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Server-authorized aggregate distributions are unavailable or
+                  awaiting reveal quorum. Use the locale explorer below when
+                  regional cohorts meet K-anonymity thresholds.
+                </p>
+              </div>
+            )}
 
             {/* ── Premise Rejection Breakdown (Diagnostic Bar) ─────────── */}
             <PremiseRejectionBreakdown
               userFlagReason={effectiveFlagReason}
-              totalVotes={totalVotesCount}
+              totalVotes={effectiveTotalVotes}
               totalFlags={flagStats?.totalFlags}
               breakdown={flagStats?.byReason}
             />
