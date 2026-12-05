@@ -29,6 +29,8 @@ import {
   getConfidenceDescription,
 } from "@/lib/valerie/stanceNomenclature"
 import { parseQuestionWithTooltips } from "@/components/valerie/questionParser"
+import { CachedTermCallout } from "@/components/valerie/CachedTermCallout"
+import { useCachedTermDefinitions } from "@/hooks/useCachedTermDefinitions"
 import { ChapterEndCard } from "@/components/valerie/ChapterEndCard"
 import { PacketProgressBanner } from "@/components/valerie/PacketProgressBanner"
 import { LikertScaleInput } from "@/components/valerie/LikertScaleInput"
@@ -144,6 +146,8 @@ export function BivariatePollCard({
   const currentPollId = activePoll?.id || pollId
   const currentQuestionText = activePoll?.questionText || activePoll?.question_text || questionText
   const currentCategory = activePoll?.category || activePoll?.axis_category || category
+  const { definitions, activeTerm, setActiveTerm, handleInspectTerm } =
+    useCachedTermDefinitions(currentQuestionText)
 
   const hasNextCompanion = hasCompanions && activePacketIndex < totalPacketPolls - 1
   const nextCompanion = hasNextCompanion ? packetSequence[activePacketIndex + 1] : null
@@ -411,9 +415,18 @@ export function BivariatePollCard({
             </div>
 
             {/* Interactive Parsed Question Header */}
-            <h2 className="text-xl leading-snug font-bold text-slate-100 sm:text-2xl">
-              {parseQuestionWithTooltips(currentQuestionText)}
-            </h2>
+            <div>
+              <h2 className="text-xl leading-snug font-bold text-slate-100 sm:text-2xl">
+                {parseQuestionWithTooltips(currentQuestionText, {
+                  definitions,
+                  onInspectTerm: handleInspectTerm,
+                })}
+              </h2>
+              <CachedTermCallout
+                activeTerm={activeTerm}
+                onClose={() => setActiveTerm(null)}
+              />
+            </div>
 
             <p className="flex items-center gap-1.5 border-t border-slate-800/80 pt-3 text-xs text-slate-400">
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-400" />

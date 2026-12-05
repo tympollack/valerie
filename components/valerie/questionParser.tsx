@@ -17,11 +17,49 @@ export const KNOWN_GLOSSARY_TERMS = [
   "gerrymandering",
 ]
 
+export interface ParseQuestionTooltipOptions {
+  definitions?: Record<string, string>
+  onInspectTerm?: (rawWord: string) => void
+}
+
+function renderSegmentWithCachedTerms(
+  segment: string,
+  keyPrefix: string,
+  options?: ParseQuestionTooltipOptions
+): React.ReactNode {
+  const definitions = options?.definitions
+  if (!segment || !definitions || Object.keys(definitions).length === 0) {
+    return segment
+  }
+
+  return segment.split(/(\b[\w-]+\b)/g).map((part, idx) => {
+    const clean = part.toLowerCase()
+    if (definitions[clean]) {
+      return (
+        <button
+          key={`${keyPrefix}-${part}-${idx}`}
+          type="button"
+          onClick={() => options?.onInspectTerm?.(part)}
+          onMouseEnter={() => options?.onInspectTerm?.(part)}
+          className="inline underline decoration-dotted decoration-cyan-400 underline-offset-4 text-cyan-200 hover:text-cyan-100 cursor-pointer"
+        >
+          {part}
+        </button>
+      )
+    }
+    return <React.Fragment key={`${keyPrefix}-${part}-${idx}`}>{part}</React.Fragment>
+  })
+}
+
 /**
- * Parses raw text for bracketed [[term]] patterns or known civic keywords,
- * replacing them with interactive ValerieTooltip components.
+ * Parses raw text for bracketed [[term]] patterns, known civic keywords,
+ * or pre-fetched cached term definitions, replacing them with interactive
+ * tooltips or highlight buttons.
  */
-export function parseQuestionWithTooltips(text: string): React.ReactNode {
+export function parseQuestionWithTooltips(
+  text: string,
+  options?: ParseQuestionTooltipOptions
+): React.ReactNode {
   if (!text) return null
 
   // 1. Check for explicit bracketed syntax like [[pedestrian-only zone]]
@@ -33,7 +71,13 @@ export function parseQuestionWithTooltips(text: string): React.ReactNode {
   if (text.includes("[[")) {
     while ((match = bracketRegex.exec(text)) !== null) {
       if (match.index > lastIndex) {
-        parts.push(text.substring(lastIndex, match.index))
+        parts.push(
+          renderSegmentWithCachedTerms(
+            text.substring(lastIndex, match.index),
+            `pre-bracket-${match.index}`,
+            options
+          )
+        )
       }
       const term = match[1]
       parts.push(
@@ -44,13 +88,19 @@ export function parseQuestionWithTooltips(text: string): React.ReactNode {
       lastIndex = match.index + match[0].length
     }
     if (lastIndex < text.length) {
-      parts.push(text.substring(lastIndex))
+      parts.push(
+        renderSegmentWithCachedTerms(
+          text.substring(lastIndex),
+          `post-bracket-${lastIndex}`,
+          options
+        )
+      )
     }
     return <>{parts}</>
   }
 
   // 2. Automatic keyword extraction
-  const escapedTerms = KNOWN_GLOSSARY_TERMS.sort((a, b) => b.length - a.length)
+  const escapedTerms = [...KNOWN_GLOSSARY_TERMS].sort((a, b) => b.length - a.length)
   const regex = new RegExp(`\\b(${escapedTerms.join("|")})\\b`, "gi")
 
   const elements: React.ReactNode[] = []
@@ -59,7 +109,13 @@ export function parseQuestionWithTooltips(text: string): React.ReactNode {
 
   while ((keywordMatch = regex.exec(text)) !== null) {
     if (keywordMatch.index > currIndex) {
-      elements.push(text.substring(currIndex, keywordMatch.index))
+      elements.push(
+        renderSegmentWithCachedTerms(
+          text.substring(currIndex, keywordMatch.index),
+          `pre-kw-${keywordMatch.index}`,
+          options
+        )
+      )
     }
     const matchedTerm = keywordMatch[0]
     elements.push(
@@ -74,7 +130,13 @@ export function parseQuestionWithTooltips(text: string): React.ReactNode {
   }
 
   if (currIndex < text.length) {
-    elements.push(text.substring(currIndex))
+    elements.push(
+      renderSegmentWithCachedTerms(
+        text.substring(currIndex),
+        `post-kw-${currIndex}`,
+        options
+      )
+    )
   }
 
   return <>{elements}</>
