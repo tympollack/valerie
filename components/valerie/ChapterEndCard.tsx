@@ -34,7 +34,7 @@ export function ChapterEndCard({
   onResetSession,
   className,
 }: ChapterEndCardProps) {
-  const destinationHref = resultsHref || (pollId ? `/poll/${pollId}` : "/polls");
+  const destinationHref = resultsHref || "/my-ballots";
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.96, y: 16 }}

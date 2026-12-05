@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserContext } from "@/app/actions/auth";
 import { Header } from "@/components/nav/Header";
 import { BivariatePollCard } from "@/components/valerie/BivariatePollCard";
+import type { RevealGateCommunityResults } from "@/components/valerie/RevealGate";
 import { Compass, AlertCircle } from "lucide-react";
 import Link from "next/link";
 
@@ -44,6 +45,12 @@ export default async function PollPage({
     lockedUntil?: string | null;
     comment?: string | null;
   } | null = null;
+  let userChallenge: {
+    flagReason: string;
+    suggestedAxisComment?: string | null;
+    lockedUntil?: string | null;
+  } | null = null;
+  let communityResults: RevealGateCommunityResults | null = null;
 
   try {
     const supabase = await createClient();
@@ -61,13 +68,22 @@ export default async function PollPage({
     }
 
     if (userContext.authenticated && userContext.userId) {
-      const { data: existingVote } = await supabase
-        .schema("valerie")
-        .from("poll_responses")
-        .select("likert_score, confidence_score, locked_until, comment")
-        .eq("poll_id", id)
-        .eq("user_id", userContext.userId)
-        .maybeSingle();
+      const [{ data: existingVote }, { data: existingFlag }] = await Promise.all([
+        supabase
+          .schema("valerie")
+          .from("poll_responses")
+          .select("likert_score, confidence_score, locked_until, comment")
+          .eq("poll_id", id)
+          .eq("user_id", userContext.userId)
+          .maybeSingle(),
+        supabase
+          .schema("valerie")
+          .from("poll_flags")
+          .select("flag_reason, suggested_axis_comment, locked_until")
+          .eq("poll_id", id)
+          .eq("user_id", userContext.userId)
+          .maybeSingle(),
+      ]);
 
       if (existingVote) {
         userVote = {
@@ -76,6 +92,49 @@ export default async function PollPage({
           lockedUntil: existingVote.locked_until,
           comment: existingVote.comment ?? undefined,
         };
+      }
+
+      if (existingFlag) {
+        userChallenge = {
+          flagReason: existingFlag.flag_reason,
+          suggestedAxisComment: existingFlag.suggested_axis_comment ?? undefined,
+          lockedUntil: existingFlag.locked_until,
+        };
+      }
+
+      const effectiveLockIso = existingVote?.locked_until ?? existingFlag?.locked_until ?? null;
+      const isVoteUnlocked =
+        Boolean(existingVote) &&
+        Boolean(effectiveLockIso) &&
+        Date.now() > new Date(effectiveLockIso!).getTime();
+
+      if (isVoteUnlocked) {
+        const { data: resultsRows, error: resultsErr } = await supabase
+          .schema("valerie")
+          .rpc("get_poll_results", { p_poll_id: id });
+
+        if (!resultsErr && Array.isArray(resultsRows) && resultsRows.length > 0) {
+          const distribution = resultsRows.map((r: any) => ({
+            likertScore: Number(r.likert_score ?? 0),
+            voteCount: Number(r.vote_count ?? 0),
+            avgConfidence: Number(r.avg_confidence ?? 0),
+            pctOfTotal: Number(r.pct_of_total ?? 0),
+          }));
+          const totalVotes = distribution.reduce((sum, b) => sum + b.voteCount, 0);
+          if (totalVotes > 0) {
+            const first = resultsRows[0] as any;
+            const meanLikert = Number(first?.mean_likert);
+            const meanConfidence = Number(first?.mean_confidence ?? first?.global_avg_confidence);
+            const weightedSalience = Number(first?.global_weighted_avg_sentiment);
+            communityResults = {
+              totalVotes,
+              meanLikert: Number.isFinite(meanLikert) ? meanLikert : null,
+              meanConfidence: Number.isFinite(meanConfidence) ? meanConfidence : null,
+              weightedSalience: Number.isFinite(weightedSalience) ? weightedSalience : null,
+              distribution,
+            };
+          }
+        }
       }
 
       const { data: metrics } = await supabase
@@ -136,6 +195,8 @@ export default async function PollPage({
               historicalZScore={historicalZScore}
               historicalBaseline={historicalBaseline}
               initialVote={userVote}
+              initialChallenge={userChallenge}
+              communityResults={communityResults}
               userContext={userContext}
             />
           ) : (
@@ -147,12 +208,18 @@ export default async function PollPage({
               <p className="mt-1 text-sm text-slate-400">
                 This deliberation item is either unavailable or has concluded.
               </p>
-              <div className="mt-5">
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <Link
+                  href="/my-ballots"
+                  className="inline-flex min-h-[44px] items-center rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-md hover:bg-cyan-500"
+                >
+                  View My Ballots
+                </Link>
                 <Link
                   href="/"
-                  className="inline-flex items-center rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-md hover:bg-cyan-500"
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-700 bg-slate-900/70 px-4 py-2 text-sm font-semibold text-slate-200 hover:border-cyan-500/40"
                 >
-                  View Active Polls
+                  Back to Deliberation
                 </Link>
               </div>
             </div>

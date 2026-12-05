@@ -75,7 +75,7 @@ export function PacketProgressBanner({
                 Ballot Enclosed in 24h Lockbox
               </span>
               <span className="text-[10px] text-slate-400">
-                • Step {currentStep} of {totalSteps}
+                • Up Next: Step {currentStep} of {totalSteps}
               </span>
             </div>
 
