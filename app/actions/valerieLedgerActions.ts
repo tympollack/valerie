@@ -50,6 +50,7 @@ export interface BallotLedgerEntry {
   communityMeanConfidence: number | null;
   communityWeightedSalience: number | null;
   bivariateDistribution: LedgerLikertBucket[] | null;
+  resultsUnavailable?: boolean;
 }
 
 export interface BallotLedgerSummary {
@@ -125,6 +126,8 @@ function normalizeLedgerRow(raw: any): BallotLedgerEntry {
   const participationType: ParticipationType =
     rawType === "CHALLENGE" || rawType === "VOTE_AND_CHALLENGE" ? rawType : "VOTE";
 
+  const totalPollVotes = isUnlocked ? parseFiniteNumber(raw.total_poll_votes) : null;
+
   return {
     pollId: String(raw.poll_id),
     questionText: String(raw.question_text || "Untitled Civic Proposition"),
@@ -147,12 +150,13 @@ function normalizeLedgerRow(raw: any): BallotLedgerEntry {
     decreeId: isUnlocked ? (raw.decree_id ?? null) : null,
     decreeTitle: isUnlocked ? (raw.decree_title ?? null) : null,
     decreeStatus: isUnlocked ? (raw.decree_status ?? null) : null,
-    totalPollVotes: isUnlocked ? parseFiniteNumber(raw.total_poll_votes) : null,
+    totalPollVotes,
     totalPollFlags: isUnlocked ? parseFiniteNumber(raw.total_poll_flags) : null,
     communityMeanLikert: isUnlocked ? parseFiniteNumber(raw.community_mean_likert) : null,
     communityMeanConfidence: isUnlocked ? parseFiniteNumber(raw.community_mean_confidence) : null,
     communityWeightedSalience: isUnlocked ? parseFiniteNumber(raw.community_weighted_salience) : null,
     bivariateDistribution: isUnlocked ? normalizeDistribution(raw.bivariate_distribution) : null,
+    resultsUnavailable: isUnlocked && totalPollVotes === null,
   };
 }
 
@@ -334,6 +338,7 @@ async function fallbackBallotLedgerQuery(
     let decreeId: string | null = null;
     let decreeTitle: string | null = null;
     let decreeStatus: string | null = null;
+    let resultsUnavailable = false;
 
     if (isUnlocked) {
       const [{ data: resultsData, error: resultsErr }, { data: decreeData, error: decreeErr }] =
@@ -346,12 +351,15 @@ async function fallbackBallotLedgerQuery(
             .maybeSingle(),
         ]);
 
-      if (!resultsErr && Array.isArray(resultsData) && resultsData.length > 0) {
+      if (resultsErr) {
+        resultsUnavailable = true;
+        console.warn("[Project Valerie] Fallback get_poll_results unavailable:", resultsErr.message || resultsErr);
+      } else if (Array.isArray(resultsData) && resultsData.length > 0) {
         const buckets = normalizeDistribution(resultsData) || [];
         const total = buckets.reduce((sum, b) => sum + b.voteCount, 0);
-        totalPollVotes = total;
-        bivariateDistribution = buckets;
         if (total > 0) {
+          totalPollVotes = total;
+          bivariateDistribution = buckets;
           const likertSum = buckets.reduce((sum, b) => sum + b.likertScore * b.voteCount, 0);
           const confWeightSum = buckets.reduce((sum, b) => sum + b.avgConfidence * b.voteCount, 0);
           const weightedLikertSum = buckets.reduce(
@@ -362,7 +370,11 @@ async function fallbackBallotLedgerQuery(
           communityMeanConfidence = Number((confWeightSum / total).toFixed(2));
           communityWeightedSalience =
             confWeightSum > 0 ? Number((weightedLikertSum / confWeightSum).toFixed(4)) : null;
+        } else {
+          resultsUnavailable = true;
         }
+      } else {
+        resultsUnavailable = true;
       }
 
       if (!decreeErr && decreeData) {
@@ -399,6 +411,7 @@ async function fallbackBallotLedgerQuery(
       communityMeanConfidence,
       communityWeightedSalience,
       bivariateDistribution,
+      resultsUnavailable,
     });
   }
 

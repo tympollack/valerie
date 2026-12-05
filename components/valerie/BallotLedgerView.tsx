@@ -20,6 +20,7 @@ import {
   type BallotLedgerEntry,
   type BallotLedgerSummary,
 } from "@/app/actions/valerieLedgerActions";
+import { siteConfig } from "@/config/site";
 import { cn } from "@/lib/utils";
 
 export type LedgerFilter = "ALL" | "SEALED" | "UNLOCKED";
@@ -29,6 +30,7 @@ export interface BallotLedgerViewProps {
   initialEntries: BallotLedgerEntry[];
   initialSummary: BallotLedgerSummary;
   initialError?: string;
+  appOrigin?: string;
 }
 
 export function BallotLedgerView({
@@ -36,6 +38,7 @@ export function BallotLedgerView({
   initialEntries,
   initialSummary,
   initialError,
+  appOrigin = siteConfig.url,
 }: BallotLedgerViewProps) {
   const router = useRouter();
   const [entries, setEntries] = useState<BallotLedgerEntry[]>(initialEntries);
@@ -44,6 +47,7 @@ export function BallotLedgerView({
   const [filter, setFilter] = useState<LedgerFilter>("ALL");
   const [isMounted, setIsMounted] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [clientOrigin, setClientOrigin] = useState<string>(appOrigin);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const refreshedLocksRef = useRef<Set<string>>(new Set());
 
@@ -56,6 +60,9 @@ export function BallotLedgerView({
   useEffect(() => {
     setIsMounted(true);
     setNowMs(Date.now());
+    if (typeof window !== "undefined" && window.location.origin) {
+      setClientOrigin(window.location.origin);
+    }
     const interval = setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
@@ -121,12 +128,10 @@ export function BallotLedgerView({
   }, [entries, filter]);
 
   const loginUrl = useMemo(() => {
-    const callback =
-      typeof window !== "undefined"
-        ? `${window.location.origin}/auth/callback?return_to=${encodeURIComponent("/my-ballots")}`
-        : "/auth/callback?return_to=%2Fmy-ballots";
+    const origin = (clientOrigin || siteConfig.url).replace(/\/+$/, "");
+    const callback = `${origin}/auth/callback?return_to=${encodeURIComponent("/my-ballots")}`;
     return `https://hub.sunshade.icu/login?redirect=${encodeURIComponent(callback)}`;
-  }, []);
+  }, [clientOrigin]);
 
   // 1. Unauthenticated State
   if (!authenticated) {

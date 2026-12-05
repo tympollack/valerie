@@ -34,18 +34,24 @@ describe("BallotLedgerView & /my-ballots Navigation", () => {
     expect(navLink).toHaveAttribute("aria-current", "page");
   });
 
-  it("renders sign-in gate for unauthenticated visitors with zero fake data", () => {
+  it("renders sign-in gate with absolute callback origin for unauthenticated visitors", () => {
     render(
       <BallotLedgerView
         authenticated={false}
         initialEntries={[]}
         initialSummary={{ totalCount: 0, sealedCount: 0, unlockedCount: 0, nextUnlockAt: null }}
+        appOrigin="https://valerie-stag.sunshade.icu"
       />
     );
 
     expect(screen.getByTestId("ballot-ledger-unauthenticated")).toBeInTheDocument();
     expect(screen.getByText(/Sign In to View Your Ballot Ledger/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Sign In with SunShade Hub/i })).toBeInTheDocument();
+    const signInLink = screen.getByRole("link", { name: /Sign In with SunShade Hub/i });
+    expect(signInLink).toBeInTheDocument();
+    const href = signInLink.getAttribute("href") || "";
+    const parsed = new URL(href);
+    const redirectParam = parsed.searchParams.get("redirect") || "";
+    expect(redirectParam).toMatch(/^https?:\/\/.+\/auth\/callback\?return_to=%2Fmy-ballots$/);
   });
 
   it("renders empty state when authenticated citizen has no committed ballots", () => {
@@ -169,5 +175,52 @@ describe("BallotLedgerView & /my-ballots Navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: /Unlocked Receipts \(1\)/i }));
     expect(screen.queryByTestId("ledger-card-poll-sealed-1")).not.toBeInTheDocument();
     expect(screen.getByTestId("ledger-card-poll-unlocked-2")).toBeInTheDocument();
+  });
+
+  it("renders both vote rationale and challenge note independently, and shows unavailable state when totals are null", () => {
+    const pastLock = new Date(Date.now() - 3600 * 1000).toISOString();
+    const entry: BallotLedgerEntry = {
+      pollId: "poll-both-notes",
+      questionText: "Should rural transit lines receive expanded weekend funding?",
+      axisCategory: "Transit Equity",
+      materialDomain: "CIVIC_INFRASTRUCTURE",
+      scopeTier: "STATE",
+      targetLocaleCode: "US-OH",
+      pollIsActive: true,
+      pollCreatedAt: new Date(Date.now() - 48 * 3600 * 1000).toISOString(),
+      participationType: "VOTE_AND_CHALLENGE",
+      likertScore: 1,
+      confidenceScore: 80,
+      comment: "The revised service will reduce costs.",
+      flagReason: "FALSE_DICHOTOMY",
+      suggestedAxisComment: "Consider rural access",
+      votedAt: new Date(Date.now() - 30 * 3600 * 1000).toISOString(),
+      lockedUntil: pastLock,
+      isUnlocked: true,
+      decreeId: null,
+      decreeTitle: null,
+      decreeStatus: null,
+      totalPollVotes: null,
+      totalPollFlags: null,
+      communityMeanLikert: null,
+      communityMeanConfidence: null,
+      communityWeightedSalience: null,
+      bivariateDistribution: null,
+      resultsUnavailable: true,
+    };
+
+    render(
+      <BallotLedgerView
+        authenticated={true}
+        initialEntries={[entry]}
+        initialSummary={{ totalCount: 1, sealedCount: 0, unlockedCount: 1, nextUnlockAt: null }}
+      />
+    );
+
+    expect(screen.getByText(/The revised service will reduce costs\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Consider rural access/i)).toBeInTheDocument();
+    expect(screen.getByTestId("results-unavailable-poll-both-notes")).toBeInTheDocument();
+    expect(screen.queryByText(/Validated Votes/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Explore Poll & Locale Results/i })).not.toBeInTheDocument();
   });
 });

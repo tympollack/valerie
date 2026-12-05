@@ -2,24 +2,18 @@
 
 import { useState, useCallback, useTransition, useMemo, useEffect } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import {
-  Lock,
-  Sparkles,
-  AlertCircle,
-  AlertTriangle,
-  HelpCircle,
-  MessageSquare,
-  Compass,
-  ExternalLink,
-  Flag,
-} from "lucide-react"
+import { Lock, Sparkles, AlertCircle, HelpCircle, MessageSquare, Compass, ExternalLink, Flag } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { ValerieTooltip } from "@/components/valerie/ValerieTooltip"
-import { RevealGate, type BivariateVote } from "@/components/valerie/RevealGate"
+import {
+  RevealGate,
+  type BivariateVote,
+  type RevealGateCommunityResults,
+} from "@/components/valerie/RevealGate"
 import type { LocaleGranularity, LocaleSentimentRecord } from "@/app/actions/valerieLocaleActions"
 import { PremiseChallengeDrawer } from "@/components/valerie/PremiseChallengeDrawer"
 import { castVote } from "@/app/actions/vote"
@@ -77,6 +71,7 @@ export interface BivariatePollCardProps {
   isSurge?: boolean
   initialVote?: InitialVoteData | null
   initialChallenge?: InitialChallengeData | null
+  communityResults?: RevealGateCommunityResults | null
   onPacketComplete?: () => void
   onVoteSuccess?: (vote: BivariateVote) => void
   onFlagSuccess?: (challenge: { flagReason: string; suggestedAxisComment?: string }) => void
@@ -109,6 +104,7 @@ export function BivariatePollCard({
   isSurge = false,
   initialVote,
   initialChallenge,
+  communityResults,
   onPacketComplete,
   onVoteSuccess,
   onFlagSuccess,
@@ -160,6 +156,7 @@ export function BivariatePollCard({
 
   // --- Submission & Commit-and-Reveal state
   const [isSubmitted, setIsSubmitted] = useState<boolean>(Boolean(initialVote || initialChallenge))
+  const [hasVoteReceipt, setHasVoteReceipt] = useState<boolean>(Boolean(initialVote))
   const [lockedUntil, setLockedUntil] = useState<string | undefined>(
     initialVote?.lockedUntil ?? initialChallenge?.lockedUntil ?? undefined
   )
@@ -189,6 +186,7 @@ export function BivariatePollCard({
 
     setActivePacketIndex((prev) => prev + 1)
     setIsSubmitted(false)
+    setHasVoteReceipt(false)
     setLikertScore(0)
     setConfidenceScore(75)
     setComment("")
@@ -214,11 +212,7 @@ export function BivariatePollCard({
   const showInlineVerificationGate =
     !isSubmitted && isUnverified && (hasInteractedLikert || errorMsg !== null)
 
-  const hubBaseUrl =
-    typeof window !== "undefined" &&
-    window.location.hostname.endsWith(".sunshade.icu")
-      ? "https://hub.sunshade.icu"
-      : "https://hub.sunshade.icu"
+  const hubBaseUrl = "https://hub.sunshade.icu"
 
   const currentHref =
     typeof window !== "undefined"
@@ -232,25 +226,10 @@ export function BivariatePollCard({
 
   const verifyUrl = `${hubBaseUrl}/login?redirect=${encodeURIComponent(callbackUrl)}&verify=true&redirectTo=${encodeURIComponent(currentHref)}`
 
-  const activeLikert = useMemo(
-    () => LIKERT_STEPS.find((s) => s.value === likertScore) || LIKERT_STEPS[2],
-    [likertScore]
-  )
-
-  const confidenceTier = useMemo(
-    () => getConfidenceDescription(confidenceScore),
-    [confidenceScore]
-  )
-
-  const stanceArchetype = useMemo(
-    () => getStanceArchetype(likertScore, confidenceScore),
-    [likertScore, confidenceScore]
-  )
-
-  const stanceMeta = useMemo(
-    () => getStanceArchetypeMeta(stanceArchetype),
-    [stanceArchetype]
-  )
+  const activeLikert = useMemo(() => LIKERT_STEPS.find((s) => s.value === likertScore) || LIKERT_STEPS[2], [likertScore])
+  const confidenceTier = useMemo(() => getConfidenceDescription(confidenceScore), [confidenceScore])
+  const stanceArchetype = useMemo(() => getStanceArchetype(likertScore, confidenceScore), [likertScore, confidenceScore])
+  const stanceMeta = useMemo(() => getStanceArchetypeMeta(stanceArchetype), [stanceArchetype])
 
   const dynamicZScore = useMemo(() => {
     if (historicalBaseline && historicalBaseline.stddev > 0) {
@@ -282,6 +261,7 @@ export function BivariatePollCard({
             result.lockedUntil ||
             new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
           setLockedUntil(unlockTime)
+          setHasVoteReceipt(true)
           setIsSubmitted(true)
           onVoteSuccess?.({ likertScore, confidenceScore, comment })
           if ((hasCompanions || packetId) && activePacketIndex === totalPacketPolls - 1) {
@@ -726,13 +706,14 @@ export function BivariatePollCard({
               <RevealGate
                 isSubmitted={true}
                 lockedUntil={lockedUntil}
-                userVote={userChallenge ? undefined : { likertScore, confidenceScore, comment }}
+                userVote={hasVoteReceipt ? { likertScore, confidenceScore, comment } : undefined}
                 userChallenge={userChallenge ?? undefined}
                 isPremiseChallenge={Boolean(userChallenge)}
                 flagReason={userChallenge?.flagReason}
                 suggestedAxisComment={userChallenge?.suggestedAxisComment}
                 pollQuestion={currentQuestionText}
                 pollId={currentPollId}
+                communityResults={communityResults}
                 relatedEcosystemRefs={relatedEcosystemRefs}
                 initialLocaleResults={initialLocaleResults}
                 initialGranularity={initialGranularity}

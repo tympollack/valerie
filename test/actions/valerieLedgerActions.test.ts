@@ -249,6 +249,69 @@ describe("valerieLedgerActions: getUserBallotLedgerAction", () => {
     expect(locked.totalPollVotes).toBeNull();
   });
 
+  it("marks unlocked fallback entries as resultsUnavailable instead of zero when get_poll_results fails or returns empty", async () => {
+    const pastLock = new Date(Date.now() - 3600 * 1000).toISOString();
+
+    mockRpcHandlers.get_user_ballot_ledger = () => ({
+      data: null,
+      error: { code: "PGRST202", message: "Could not find the function valerie.get_user_ballot_ledger" },
+    });
+
+    mockRpcHandlers.get_poll_results = () => ({
+      data: null,
+      error: { code: "P0001", message: "NO_VOTE_RECORDED" },
+    });
+
+    mockTableHandlers = {
+      poll_responses: {
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            order: vi.fn(async () => ({ data: [], error: null })),
+          })),
+        })),
+      },
+      poll_flags: {
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            order: vi.fn(async () => ({
+              data: [
+                {
+                  poll_id: "poll-challenge-only",
+                  flag_reason: "LOADED_FRAMING",
+                  suggested_axis_comment: "Biased wording",
+                  locked_until: pastLock,
+                  created_at: new Date(Date.now() - 25 * 3600 * 1000).toISOString(),
+                },
+              ],
+              error: null,
+            })),
+          })),
+        })),
+      },
+      polls: {
+        select: vi.fn(() => ({
+          in: vi.fn(async () => ({
+            data: [{ id: "poll-challenge-only", question_text: "Loaded Question?", is_active: true }],
+            error: null,
+          })),
+        })),
+      },
+      sovereign_decrees: {
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn(async () => ({ data: null, error: null })),
+          })),
+        })),
+      },
+    };
+
+    const res = await getUserBallotLedgerAction();
+    expect(res.success).toBe(true);
+    expect(res.entries).toHaveLength(1);
+    expect(res.entries[0].totalPollVotes).toBeNull();
+    expect(res.entries[0].resultsUnavailable).toBe(true);
+  });
+
   it("fails explicitly on unexpected database errors instead of returning fake empty data", async () => {
     mockRpcHandlers.get_user_ballot_ledger = () => ({
       data: null,

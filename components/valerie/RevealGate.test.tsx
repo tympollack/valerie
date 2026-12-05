@@ -78,4 +78,62 @@ describe("RevealGate Component", () => {
     expect(screen.getByText(/Multi-Scale Locale Sentiment Rollup/i)).toBeInTheDocument();
     expect(screen.getByText(/Blast-Radius Proximity Divergence/i)).toBeInTheDocument();
   });
+
+  it("preserves both vote coordinates and challenge details during locked state", () => {
+    const futureDate = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    render(
+      <RevealGate
+        isSubmitted={true}
+        lockedUntil={futureDate}
+        userVote={{ likertScore: 2, confidenceScore: 85 }}
+        isPremiseChallenge={true}
+        flagReason="FALSE_DICHOTOMY"
+        suggestedAxisComment="Consider rural access"
+      />
+    );
+
+    expect(screen.getByText(/Consider rural access/i)).toBeInTheDocument();
+    expect(screen.getByText(/Strongly Agree/i)).toBeInTheDocument();
+    expect(screen.getByText(/85%/i)).toBeInTheDocument();
+  });
+
+  it("renders server-supplied community results without fabricated 78.4% index and hides matrix when unavailable", () => {
+    const pastDate = new Date(Date.now() - 3600 * 1000).toISOString();
+    const { rerender } = render(
+      <RevealGate
+        isSubmitted={true}
+        lockedUntil={pastDate}
+        userVote={{ likertScore: 1, confidenceScore: 75 }}
+        communityResults={{
+          totalVotes: 20,
+          meanLikert: 0.9,
+          meanConfidence: 72.5,
+          weightedSalience: 1.05,
+          distribution: [
+            { likertScore: -2, voteCount: 2, avgConfidence: 60, pctOfTotal: 10 },
+            { likertScore: 1, voteCount: 10, avgConfidence: 75, pctOfTotal: 50 },
+            { likertScore: 2, voteCount: 8, avgConfidence: 80, pctOfTotal: 40 },
+          ],
+        }}
+      />
+    );
+
+    expect(screen.getByText(/20 validated responses/i)).toBeInTheDocument();
+    expect(screen.getByText("+1.05")).toBeInTheDocument();
+    expect(screen.queryByText("78.4%")).not.toBeInTheDocument();
+    expect(screen.queryByText(/2D Sentiment × Conviction Density Matrix/i)).not.toBeInTheDocument();
+
+    rerender(
+      <RevealGate
+        isSubmitted={true}
+        lockedUntil={pastDate}
+        userVote={{ likertScore: 1, confidenceScore: 75 }}
+        communityResults={null}
+      />
+    );
+
+    expect(screen.getByTestId("revealgate-results-unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("78.4%")).not.toBeInTheDocument();
+    expect(screen.queryByText(/401 validated responses/i)).not.toBeInTheDocument();
+  });
 });

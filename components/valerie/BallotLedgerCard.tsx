@@ -246,15 +246,24 @@ export function BallotLedgerCard({
         </div>
       )}
 
-      {(entry.comment || entry.suggestedAxisComment) && (
+      {entry.comment && (
         <div className="rounded-xl border border-slate-800/80 bg-slate-900/40 px-3.5 py-2.5 text-xs text-slate-200">
           <span className="block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-            {entry.suggestedAxisComment
-              ? "Submitted Missing Perspective / Axis"
-              : "Your Sealed Rationale"}
+            Your Sealed Rationale
           </span>
           <p className="mt-1 italic text-slate-200">
-            &ldquo;{entry.suggestedAxisComment || entry.comment}&rdquo;
+            &ldquo;{entry.comment}&rdquo;
+          </p>
+        </div>
+      )}
+
+      {entry.suggestedAxisComment && (
+        <div className="rounded-xl border border-amber-500/25 bg-amber-950/20 px-3.5 py-2.5 text-xs text-slate-200">
+          <span className="block text-[10px] font-semibold tracking-wider text-amber-300 uppercase">
+            Submitted Missing Perspective / Axis
+          </span>
+          <p className="mt-1 italic text-slate-200">
+            &ldquo;{entry.suggestedAxisComment}&rdquo;
           </p>
         </div>
       )}
@@ -300,38 +309,56 @@ export function BallotLedgerCard({
           className="space-y-4 rounded-xl border border-emerald-500/25 bg-slate-900/50 p-4"
         >
           {/* Community Consensus Telemetry */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400 uppercase">
-                <Users className="h-3 w-3 text-emerald-400" />
-                <span>Validated Votes</span>
+          {entry.totalPollVotes !== null && !entry.resultsUnavailable ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400 uppercase">
+                  <Users className="h-3 w-3 text-emerald-400" />
+                  <span>Validated Votes</span>
+                </div>
+                <div
+                  data-testid={`ledger-votes-${entry.pollId}`}
+                  className="mt-1 font-mono text-sm font-bold text-slate-100"
+                >
+                  {entry.totalPollVotes.toLocaleString()}
+                </div>
               </div>
-              <div className="mt-1 font-mono text-sm font-bold text-slate-100">
-                {(entry.totalPollVotes ?? 0).toLocaleString()}
-              </div>
-            </div>
 
-            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400 uppercase">
-                <BarChart3 className="h-3 w-3 text-cyan-400" />
-                <span>Weighted Salience</span>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400 uppercase">
+                  <BarChart3 className="h-3 w-3 text-cyan-400" />
+                  <span>Weighted Salience</span>
+                </div>
+                <div className="mt-1 font-mono text-sm font-bold text-cyan-300">
+                  {formatSalience(entry.communityWeightedSalience)}
+                </div>
               </div>
-              <div className="mt-1 font-mono text-sm font-bold text-cyan-300">
-                {formatSalience(entry.communityWeightedSalience)}
-              </div>
-            </div>
 
-            <div className="col-span-2 rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 sm:col-span-1">
-              <div className="text-[10px] font-mono text-slate-400 uppercase">
-                Mean Certainty
-              </div>
-              <div className="mt-1 font-mono text-sm font-bold text-emerald-300">
-                {entry.communityMeanConfidence !== null
-                  ? `${entry.communityMeanConfidence.toFixed(1)}%`
-                  : "—"}
+              <div className="col-span-2 rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 sm:col-span-1">
+                <div className="text-[10px] font-mono text-slate-400 uppercase">
+                  Mean Certainty
+                </div>
+                <div className="mt-1 font-mono text-sm font-bold text-emerald-300">
+                  {entry.communityMeanConfidence !== null
+                    ? `${entry.communityMeanConfidence.toFixed(1)}%`
+                    : "—"}
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div
+              data-testid={`results-unavailable-${entry.pollId}`}
+              className="rounded-lg border border-slate-800 bg-slate-950/70 px-3.5 py-3 text-xs text-slate-300"
+            >
+              <span className="font-semibold text-slate-200">
+                Community Aggregates Unavailable
+              </span>
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                Community consensus metrics are withheld until enough unlocked
+                votes meet K-anonymity quorum or server totals are available.
+              </p>
+            </div>
+          )}
 
           {/* Real Marginal Distribution Breakdown (if votes exist) */}
           {entry.bivariateDistribution &&
@@ -381,28 +408,33 @@ export function BallotLedgerCard({
             )}
 
           {/* Action Links */}
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            <Link href={`/poll/${entry.pollId}`}>
-              <Button
-                className="min-h-[44px] cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-4 text-xs font-bold text-slate-950 hover:opacity-95"
-              >
-                <span>View Full Bivariate Matrix</span>
-                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-              </Button>
-            </Link>
+          {(entry.totalPollVotes !== null && entry.totalPollVotes > 0) ||
+          entry.decreeId ? (
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              {entry.totalPollVotes !== null && entry.totalPollVotes > 0 && (
+                <Link href={`/poll/${entry.pollId}`}>
+                  <Button
+                    className="min-h-[44px] cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-4 text-xs font-bold text-slate-950 hover:opacity-95"
+                  >
+                    <span>Explore Poll &amp; Locale Results</span>
+                    <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                  </Button>
+                </Link>
+              )}
 
-            {entry.decreeId && (
-              <Link href={`/decree/${entry.decreeId}`}>
-                <Button
-                  variant="outline"
-                  className="min-h-[44px] cursor-pointer rounded-xl border-teal-500/40 bg-teal-950/40 px-4 text-xs font-semibold text-teal-200 hover:bg-teal-900/50"
-                >
-                  <ScrollText className="mr-1.5 h-3.5 w-3.5 text-teal-300" />
-                  <span>View Sovereign Decree</span>
-                </Button>
-              </Link>
-            )}
-          </div>
+              {entry.decreeId && (
+                <Link href={`/decree/${entry.decreeId}`}>
+                  <Button
+                    variant="outline"
+                    className="min-h-[44px] cursor-pointer rounded-xl border-teal-500/40 bg-teal-950/40 px-4 text-xs font-semibold text-teal-200 hover:bg-teal-900/50"
+                  >
+                    <ScrollText className="mr-1.5 h-3.5 w-3.5 text-teal-300" />
+                    <span>View Sovereign Decree</span>
+                  </Button>
+                </Link>
+              )}
+            </div>
+          ) : null}
         </div>
       )}
     </article>

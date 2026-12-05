@@ -1,7 +1,9 @@
+import { headers } from "next/headers";
 import { getCurrentUserContext } from "@/app/actions/auth";
 import { getUserBallotLedgerAction } from "@/app/actions/valerieLedgerActions";
 import { Header } from "@/components/nav/Header";
 import { BallotLedgerView } from "@/components/valerie/BallotLedgerView";
+import { siteConfig } from "@/config/site";
 import { ScrollText } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +38,18 @@ export default async function MyBallotsPage() {
         },
         error: undefined,
       };
+
+  let appOrigin = siteConfig.url;
+  try {
+    const headerList = await headers();
+    const host = headerList.get("x-forwarded-host") || headerList.get("host");
+    const proto = headerList.get("x-forwarded-proto") || "https";
+    if (host) {
+      appOrigin = `${proto}://${host}`;
+    }
+  } catch {
+    // Fallback to configured siteConfig.url
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 selection:bg-cyan-500 selection:text-slate-950">
@@ -76,6 +90,7 @@ export default async function MyBallotsPage() {
             initialEntries={ledgerResult.entries}
             initialSummary={ledgerResult.summary}
             initialError={ledgerResult.success ? undefined : ledgerResult.error}
+            appOrigin={appOrigin}
           />
         </div>
       </main>
