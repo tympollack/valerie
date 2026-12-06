@@ -112,12 +112,22 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ definitions: {} });
     }
 
+    const targetLanguage = "en";
+    const hashEntries = await Promise.all(
+      uniqueWords.map(async (word) => {
+        const hash = await sha256Hex(`${word}:${targetLanguage}:${level}`);
+        return [hash, word] as const;
+      })
+    );
+    const hashToWord = new Map(hashEntries);
+
     const supabase = await createClient();
     const { data, error } = await supabase
       .schema("valerie")
       .from("content_cache")
-      .select("original_text, cached_translation, target_reading_level")
-      .in("original_text", uniqueWords)
+      .select("original_text_hash, cached_translation")
+      .in("original_text_hash", hashEntries.map(([hash]) => hash))
+      .eq("target_language", targetLanguage)
       .eq("target_reading_level", level);
 
     if (error) {
@@ -126,7 +136,9 @@ export async function GET(req: NextRequest) {
 
     const definitions: Record<string, string> = {};
     for (const row of data ?? []) {
-      const key = row.original_text?.trim().toLowerCase();
+      const key = row.original_text_hash
+        ? hashToWord.get(row.original_text_hash)
+        : undefined;
       if (key && row.cached_translation && !definitions[key]) {
         definitions[key] = row.cached_translation;
       }

@@ -7,6 +7,39 @@ export interface ActiveTermDefinition {
   text: string;
 }
 
+const MAX_BATCH_CANDIDATES = 40;
+const MAX_PHRASE_WORDS = 3;
+
+function buildCandidateTerms(proposition: string): string[] {
+  const tokens = proposition
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const singleWords = Array.from(
+    new Set(tokens.filter((word) => word.length >= 4))
+  );
+  const phrases: string[] = [];
+  const seenPhrases = new Set<string>();
+
+  for (let length = 2; length <= MAX_PHRASE_WORDS; length++) {
+    for (let index = 0; index + length <= tokens.length; index++) {
+      const parts = tokens.slice(index, index + length);
+      const contentWordCount = parts.filter((part) => part.length >= 4).length;
+      if (contentWordCount < 2) continue;
+
+      const phrase = parts.join(" ");
+      if (!seenPhrases.has(phrase)) {
+        seenPhrases.add(phrase);
+        phrases.push(phrase);
+      }
+    }
+  }
+
+  return [...singleWords, ...phrases].slice(0, MAX_BATCH_CANDIDATES);
+}
+
 /**
  * Batch-fetches cached definitions for candidate terms (>= 4 chars) in a
  * proposition from GET /api/simplify-word and supports on-demand inspection
@@ -43,15 +76,7 @@ export function useCachedTermDefinitions(
   useEffect(() => {
     let cancelled = false;
 
-    const candidates = Array.from(
-      new Set(
-        proposition
-          .toLowerCase()
-          .replace(/[^\w\s-]/g, " ")
-          .split(/\s+/)
-          .filter((w) => w.length >= 4)
-      )
-    );
+    const candidates = buildCandidateTerms(proposition);
 
     if (candidates.length === 0 || typeof fetch !== "function") {
       return;

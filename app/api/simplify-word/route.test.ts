@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GET, POST } from "./route";
 import { NextRequest } from "next/server";
+import { createHash } from "node:crypto";
 
 const mockBatchResult = vi.fn();
 const mockBatchIn = vi.fn();
 const mockBatchEq = vi.fn();
+const mockMaybeSingle = vi.fn();
 
 // Mock Supabase server client
 vi.mock("@/lib/supabase/server", () => ({
@@ -12,15 +14,27 @@ vi.mock("@/lib/supabase/server", () => ({
     schema: () => ({
       from: () => ({
         select: () => ({
-          eq: () => ({
-            maybeSingle: vi.fn().mockResolvedValue({ data: null }),
-          }),
+          eq: (...eqArgs: unknown[]) => {
+            mockBatchEq(...eqArgs);
+            return {
+              eq: (...secondEqArgs: unknown[]) => {
+                mockBatchEq(...secondEqArgs);
+                return mockBatchResult();
+              },
+              maybeSingle: mockMaybeSingle,
+            };
+          },
           in: (...inArgs: unknown[]) => {
             mockBatchIn(...inArgs);
             return {
               eq: (...eqArgs: unknown[]) => {
                 mockBatchEq(...eqArgs);
-                return mockBatchResult();
+                return {
+                  eq: (...secondEqArgs: unknown[]) => {
+                    mockBatchEq(...secondEqArgs);
+                    return mockBatchResult();
+                  },
+                };
               },
             };
           },
@@ -31,10 +45,15 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+function expectedCacheHash(term: string, level = "general"): string {
+  return createHash("sha256").update(`${term}:en:${level}`).digest("hex");
+}
+
 describe("API: /api/simplify-word", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockBatchResult.mockResolvedValue({ data: [], error: null });
+    mockMaybeSingle.mockResolvedValue({ data: null });
   });
 
   it("GET returns empty definitions when no valid >=4-char words are provided", async () => {
@@ -49,13 +68,16 @@ describe("API: /api/simplify-word", () => {
     expect(mockBatchIn).not.toHaveBeenCalled();
   });
 
-  it("GET batch-looks up normalized unique words against content_cache", async () => {
+  it("GET batch-looks up normalized cache hashes and returns uppercase cache entries", async () => {
+    const natoHash = expectedCacheHash("nato");
     mockBatchResult.mockResolvedValueOnce({
       data: [
         {
-          original_text: "reciprocity",
+          original_text: "NATO",
+          original_text_hash: natoHash,
           cached_translation:
-            "Reciprocity is a principle where two parties exchange mutual concessions.",
+            "NATO is a political and military alliance of member countries.",
+          target_language: "en",
           target_reading_level: "general",
         },
       ],
@@ -63,22 +85,22 @@ describe("API: /api/simplify-word", () => {
     });
 
     const req = new NextRequest(
-      "http://localhost:3000/api/simplify-word?words=Governments,reciprocity.,reciprocity,relations&level=general"
+      "http://localhost:3000/api/simplify-word?words=Governments,NATO.,nato,relations&level=general"
     );
 
     const res = await GET(req);
     expect(res.status).toBe(200);
     const data = await res.json();
-    expect(mockBatchIn).toHaveBeenCalledWith("original_text", [
-      "governments",
-      "reciprocity",
-      "relations",
+    expect(mockBatchIn).toHaveBeenCalledWith("original_text_hash", [
+      expectedCacheHash("governments"),
+      natoHash,
+      expectedCacheHash("relations"),
     ]);
+    expect(mockBatchEq).toHaveBeenCalledWith("target_language", "en");
     expect(mockBatchEq).toHaveBeenCalledWith("target_reading_level", "general");
     expect(data).toEqual({
       definitions: {
-        reciprocity:
-          "Reciprocity is a principle where two parties exchange mutual concessions.",
+        nato: "NATO is a political and military alliance of member countries.",
       },
     });
   });

@@ -398,4 +398,56 @@ describe("BivariatePollCard Component", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("requests and highlights cached multi-word phrases longest-first", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        definitions: {
+          "eminent domain":
+            "Eminent domain is the government power to take private property for public use with compensation.",
+          domain: "A domain is an area of control or knowledge.",
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-eminent-domain"
+          questionText="Should the city use eminent domain to protect the transit corridor?"
+        />
+      );
+
+      await waitFor(() => {
+        expect(mockFetch).toHaveBeenCalledWith(
+          expect.stringMatching(/^\/api\/simplify-word\?words=.*&level=general$/)
+        );
+      });
+
+      const requestUrl = mockFetch.mock.calls[0][0] as string;
+      const params = new URLSearchParams(requestUrl.split("?")[1]);
+      expect(params.get("words")).toContain("eminent domain");
+
+      const phraseButton = await screen.findByRole("button", {
+        name: "eminent domain",
+      });
+      expect(phraseButton).toHaveClass("decoration-dotted", "decoration-cyan-400");
+      expect(
+        screen.queryByRole("button", { name: "domain" })
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(phraseButton);
+
+      const callout = await screen.findByTestId("active-term-definition");
+      expect(callout).toHaveTextContent("eminent domain:");
+      expect(callout).toHaveTextContent(
+        "Eminent domain is the government power to take private property for public use with compensation."
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

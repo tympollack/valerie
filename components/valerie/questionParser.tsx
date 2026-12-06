@@ -22,6 +22,37 @@ export interface ParseQuestionTooltipOptions {
   onInspectTerm?: (rawWord: string) => void
 }
 
+function normalizeDefinitionKey(term: string): string {
+  return term
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/^[^\w-]+|[^\w-]+$/g, "")
+}
+
+function isTermCharacter(char: string | undefined): boolean {
+  return Boolean(char && /[\w-]/.test(char))
+}
+
+function findTermOccurrence(
+  segmentLower: string,
+  term: string,
+  fromIndex: number
+): number {
+  let index = segmentLower.indexOf(term, fromIndex)
+  while (index !== -1) {
+    const end = index + term.length
+    if (
+      !isTermCharacter(segmentLower[index - 1]) &&
+      !isTermCharacter(segmentLower[end])
+    ) {
+      return index
+    }
+    index = segmentLower.indexOf(term, index + 1)
+  }
+  return -1
+}
+
 function renderSegmentWithCachedTerms(
   segment: string,
   keyPrefix: string,
@@ -32,23 +63,63 @@ function renderSegmentWithCachedTerms(
     return segment
   }
 
-  return segment.split(/(\b[\w-]+\b)/g).map((part, idx) => {
-    const clean = part.toLowerCase()
-    if (definitions[clean]) {
-      return (
-        <button
-          key={`${keyPrefix}-${part}-${idx}`}
-          type="button"
-          onClick={() => options?.onInspectTerm?.(part)}
-          onMouseEnter={() => options?.onInspectTerm?.(part)}
-          className="inline underline decoration-dotted decoration-cyan-400 underline-offset-4 text-cyan-200 hover:text-cyan-100 cursor-pointer"
-        >
-          {part}
-        </button>
-      )
+  const terms = Array.from(
+    new Set(
+      Object.keys(definitions)
+        .map(normalizeDefinitionKey)
+        .filter(Boolean)
+    )
+  ).sort((a, b) => b.length - a.length)
+  if (terms.length === 0) return segment
+
+  const segmentLower = segment.toLowerCase()
+  const rendered: React.ReactNode[] = []
+  let cursor = 0
+
+  while (cursor < segment.length) {
+    let earliest: { index: number; term: string } | null = null
+
+    for (const term of terms) {
+      const index = findTermOccurrence(segmentLower, term, cursor)
+      if (index === -1) continue
+      if (
+        !earliest ||
+        index < earliest.index ||
+        (index === earliest.index && term.length > earliest.term.length)
+      ) {
+        earliest = { index, term }
+      }
     }
-    return <React.Fragment key={`${keyPrefix}-${part}-${idx}`}>{part}</React.Fragment>
-  })
+
+    if (!earliest) break
+
+    if (earliest.index > cursor) {
+      rendered.push(segment.substring(cursor, earliest.index))
+    }
+
+    const matchedText = segment.substring(
+      earliest.index,
+      earliest.index + earliest.term.length
+    )
+    rendered.push(
+      <button
+        key={`${keyPrefix}-${earliest.index}`}
+        type="button"
+        onClick={() => options?.onInspectTerm?.(matchedText)}
+        onMouseEnter={() => options?.onInspectTerm?.(matchedText)}
+        className="inline underline decoration-dotted decoration-cyan-400 underline-offset-4 text-cyan-200 hover:text-cyan-100 cursor-pointer"
+      >
+        {matchedText}
+      </button>
+    )
+    cursor = earliest.index + earliest.term.length
+  }
+
+  if (cursor < segment.length) {
+    rendered.push(segment.substring(cursor))
+  }
+
+  return rendered
 }
 
 /**
