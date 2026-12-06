@@ -345,4 +345,109 @@ describe("BivariatePollCard Component", () => {
 
     expect(screen.getByTestId("stance-relative-weight")).toHaveTextContent("Standard Civic Stance");
   });
+
+  it("batch-fetches cached terms and highlights matching proposition words with dotted underline", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        definitions: {
+          reciprocity:
+            "Reciprocity is a principle where two parties exchange mutual concessions.",
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-reciprocity"
+          questionText="Governments should adhere to principles of reciprocity in international relations."
+        />
+      );
+
+      await waitFor(() => {
+        expect(mockFetch).toHaveBeenCalledWith(
+          expect.stringMatching(/^\/api\/simplify-word\?words=.*&level=general$/)
+        );
+      });
+
+      const termButton = await screen.findByRole("button", {
+        name: "reciprocity",
+      });
+      expect(termButton).toHaveClass("decoration-dotted", "decoration-cyan-400");
+
+      // Inspecting the term displays the definition callout without extra POST
+      fireEvent.click(termButton);
+
+      const callout = await screen.findByTestId("active-term-definition");
+      expect(callout).toHaveTextContent("reciprocity:");
+      expect(callout).toHaveTextContent(
+        "Reciprocity is a principle where two parties exchange mutual concessions."
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Closing the callout dismisses it
+      fireEvent.click(
+        screen.getByRole("button", { name: /Close term definition/i })
+      );
+      expect(
+        screen.queryByTestId("active-term-definition")
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("requests and highlights cached multi-word phrases longest-first", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        definitions: {
+          "eminent domain":
+            "Eminent domain is the government power to take private property for public use with compensation.",
+          domain: "A domain is an area of control or knowledge.",
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-eminent-domain"
+          questionText="Should the city use eminent domain to protect the transit corridor?"
+        />
+      );
+
+      await waitFor(() => {
+        expect(mockFetch).toHaveBeenCalledWith(
+          expect.stringMatching(/^\/api\/simplify-word\?words=.*&level=general$/)
+        );
+      });
+
+      const requestUrl = mockFetch.mock.calls[0][0] as string;
+      const params = new URLSearchParams(requestUrl.split("?")[1]);
+      expect(params.get("words")).toContain("eminent domain");
+
+      const phraseButton = await screen.findByRole("button", {
+        name: "eminent domain",
+      });
+      expect(phraseButton).toHaveClass("decoration-dotted", "decoration-cyan-400");
+      expect(
+        screen.queryByRole("button", { name: "domain" })
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(phraseButton);
+
+      const callout = await screen.findByTestId("active-term-definition");
+      expect(callout).toHaveTextContent("eminent domain:");
+      expect(callout).toHaveTextContent(
+        "Eminent domain is the government power to take private property for public use with compensation."
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
