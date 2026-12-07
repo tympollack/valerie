@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
+    "@digitalcanopy/health": "^0.2.0",
     "@digitalcanopy/supabase": "^0.1.0",
     "@digitalcanopy/ui": "^0.2.0",
     "@react-email/components": "^1.0.12",
