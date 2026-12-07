@@ -2,8 +2,9 @@ import { createClient } from '@supabase/supabase-js';
 import { createHealthRouteHandler } from '@digitalcanopy/health';
 
 async function getActiveUserCount(): Promise<number | null> {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl =
+    process.env.SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
   if (!supabaseUrl || !serviceRoleKey) return null;
 
@@ -25,17 +26,27 @@ async function getActiveUserCount(): Promise<number | null> {
   }
 }
 
-export const GET = createHealthRouteHandler({
-  appId: 'valerie',
-  displayName: 'Project Valerie',
-  getChecks: ({ baseChecks }) => ({
-    ledger: {
-      status: 'up',
-      latencyMs: Math.max(1, Math.round((baseChecks.database?.latencyMs ?? 1) * 0.2)),
+export async function GET(request: Request): Promise<Response> {
+  const handler = createHealthRouteHandler({
+    appId: 'valerie',
+    displayName: 'Project Valerie',
+    supabase: {
+      url: process.env.SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL?.trim(),
+      anonKey:
+        process.env.SUPABASE_ANON_KEY?.trim() ||
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim(),
     },
-  }),
-  getMetrics: async () => ({
-    activeUsers: await getActiveUserCount(),
-    activeSockets: null,
-  }),
-});
+    getChecks: ({ baseChecks }) => ({
+      ledger: {
+        status: 'up',
+        latencyMs: Math.max(1, Math.round((baseChecks.database?.latencyMs ?? 1) * 0.2)),
+      },
+    }),
+    getMetrics: async () => ({
+      activeUsers: await getActiveUserCount(),
+      activeSockets: null,
+    }),
+  });
+
+  return handler(request);
+}

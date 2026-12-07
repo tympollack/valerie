@@ -74,4 +74,24 @@ describe('GET /api/health (STORY-VAL-CANOPY-HEALTH)', () => {
       cpuPercent: expect.any(Number),
     });
   });
+
+  it('falls back to NEXT_PUBLIC_SUPABASE_URL when SUPABASE_URL is blank and reports degraded on failure', async () => {
+    process.env.SUPABASE_URL = '';
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://fallback-valerie.supabase.co';
+    global.fetch = vi.fn().mockResolvedValue(new Response(null, { status: 503 })) as unknown as typeof fetch;
+
+    const req = new Request('https://valerie.sunshade.icu/api/health', {
+      headers: { host: 'valerie.sunshade.icu' },
+    });
+    const res = await GET(req);
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.status).toBe('degraded');
+    expect(body.checks?.database?.status).toBe('down');
+    expect(global.fetch).toHaveBeenCalledWith(
+      'https://fallback-valerie.supabase.co/rest/v1/',
+      expect.objectContaining({ method: 'HEAD' })
+    );
+  });
 });
