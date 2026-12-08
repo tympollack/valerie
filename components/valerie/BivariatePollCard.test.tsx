@@ -630,4 +630,83 @@ describe("BivariatePollCard Component", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("matches hyphenated built-in glossary terms unless a longer cached compound replaces them", async () => {
+    const mockEmptyFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ definitions: {} }),
+    });
+    vi.stubGlobal("fetch", mockEmptyFetch);
+
+    try {
+      const { unmount } = render(
+        <BivariatePollCard
+          pollId="test-poll-hyphen-glossary"
+          questionText="Should the council update zoning-related permits?"
+        />
+      );
+
+      const glossaryBtn = await screen.findByRole("button", {
+        name: "Learn about zoning",
+      });
+      expect(glossaryBtn).toHaveTextContent("zoning");
+      unmount();
+
+      const mockCachedFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          definitions: {
+            "zoning-related":
+              "Zoning-related refers to land-use rules tied to municipal zoning classifications.",
+          },
+        }),
+      });
+      vi.stubGlobal("fetch", mockCachedFetch);
+
+      render(
+        <BivariatePollCard
+          pollId="test-poll-hyphen-cached"
+          questionText="Should the council update zoning-related permits?"
+        />
+      );
+
+      const cachedBtn = await screen.findByRole("button", {
+        name: "zoning-related",
+      });
+      expect(cachedBtn).toHaveClass("decoration-dotted", "decoration-cyan-400");
+      expect(
+        screen.queryByRole("button", { name: "Learn about zoning" })
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("preserves exact built-in glossary match offsets after Unicode capital dotted I", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ definitions: {} }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-unicode-dotted-i"
+          questionText="Should İstanbul revise zoning rules?"
+        />
+      );
+
+      const glossaryBtn = await screen.findByRole("button", {
+        name: "Learn about zoning",
+      });
+      expect(glossaryBtn).toHaveTextContent(/^zoning\??$/);
+      expect(glossaryBtn.textContent?.replace(/\?$/, "")).toBe("zoning");
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
+        "Should İstanbul revise zoning? rules?"
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -27,6 +27,11 @@ type TermSource = "glossary" | "cached"
 interface CandidateTerm {
   term: string
   source: TermSource
+  regex: RegExp
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
 function normalizeDefinitionKey(term: string): string {
@@ -37,27 +42,35 @@ function normalizeDefinitionKey(term: string): string {
     .replace(/^[^\w-]+|[^\w-]+$/g, "")
 }
 
+function isWordCharacter(char: string | undefined): boolean {
+  return Boolean(char && /\w/.test(char))
+}
+
 function isTermCharacter(char: string | undefined): boolean {
   return Boolean(char && /[\w-]/.test(char))
 }
 
 function findTermOccurrence(
-  segmentLower: string,
-  term: string,
+  segment: string,
+  candidate: CandidateTerm,
   fromIndex: number
-): number {
-  let index = segmentLower.indexOf(term, fromIndex)
-  while (index !== -1) {
-    const end = index + term.length
-    if (
-      !isTermCharacter(segmentLower[index - 1]) &&
-      !isTermCharacter(segmentLower[end])
-    ) {
-      return index
+): { index: number; length: number } | null {
+  const { regex, source } = candidate
+  const isBoundaryChar =
+    source === "glossary" ? isWordCharacter : isTermCharacter
+
+  regex.lastIndex = fromIndex
+  let match: RegExpExecArray | null
+  while ((match = regex.exec(segment)) !== null) {
+    const index = match.index
+    const length = match[0].length
+    const end = index + length
+    if (!isBoundaryChar(segment[index - 1]) && !isBoundaryChar(segment[end])) {
+      return { index, length }
     }
-    index = segmentLower.indexOf(term, index + 1)
+    regex.lastIndex = index + 1
   }
-  return -1
+  return null
 }
 
 function buildUnbracketedCandidates(
@@ -70,6 +83,7 @@ function buildUnbracketedCandidates(
   const candidates: CandidateTerm[] = Array.from(glossarySet).map((term) => ({
     term,
     source: "glossary",
+    regex: new RegExp(escapeRegExp(term), "gi"),
   }))
 
   if (definitions) {
@@ -81,7 +95,11 @@ function buildUnbracketedCandidates(
         continue
       }
       seenCached.add(normalized)
-      candidates.push({ term: normalized, source: "cached" })
+      candidates.push({
+        term: normalized,
+        source: "cached",
+        regex: new RegExp(escapeRegExp(normalized), "gi"),
+      })
     }
   }
 
@@ -102,26 +120,29 @@ function renderUnbracketedSegment(
   const candidates = buildUnbracketedCandidates(options?.definitions)
   if (candidates.length === 0) return segment
 
-  const segmentLower = segment.toLowerCase()
   const rendered: React.ReactNode[] = []
   let cursor = 0
 
   while (cursor < segment.length) {
-    let earliest: { index: number; term: string; source: TermSource } | null = null
+    let earliest: { index: number; length: number; source: TermSource } | null = null
 
     for (const candidate of candidates) {
-      const index = findTermOccurrence(segmentLower, candidate.term, cursor)
-      if (index === -1) continue
+      const occurrence = findTermOccurrence(segment, candidate, cursor)
+      if (!occurrence) continue
       if (
         !earliest ||
-        index < earliest.index ||
-        (index === earliest.index &&
-          (candidate.term.length > earliest.term.length ||
-            (candidate.term.length === earliest.term.length &&
+        occurrence.index < earliest.index ||
+        (occurrence.index === earliest.index &&
+          (occurrence.length > earliest.length ||
+            (occurrence.length === earliest.length &&
               candidate.source === "glossary" &&
               earliest.source !== "glossary")))
       ) {
-        earliest = { index, term: candidate.term, source: candidate.source }
+        earliest = {
+          index: occurrence.index,
+          length: occurrence.length,
+          source: candidate.source,
+        }
       }
     }
 
@@ -133,7 +154,7 @@ function renderUnbracketedSegment(
 
     const matchedText = segment.substring(
       earliest.index,
-      earliest.index + earliest.term.length
+      earliest.index + earliest.length
     )
 
     if (earliest.source === "glossary") {
@@ -159,7 +180,7 @@ function renderUnbracketedSegment(
       )
     }
 
-    cursor = earliest.index + earliest.term.length
+    cursor = earliest.index + earliest.length
   }
 
   if (cursor < segment.length) {
