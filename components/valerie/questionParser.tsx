@@ -22,6 +22,13 @@ export interface ParseQuestionTooltipOptions {
   onInspectTerm?: (rawWord: string) => void
 }
 
+type TermSource = "glossary" | "cached"
+
+interface CandidateTerm {
+  term: string
+  source: TermSource
+}
+
 function normalizeDefinitionKey(term: string): string {
   return term
     .trim()
@@ -53,41 +60,68 @@ function findTermOccurrence(
   return -1
 }
 
-function renderSegmentWithCachedTerms(
+function buildUnbracketedCandidates(
+  definitions?: Record<string, string>
+): CandidateTerm[] {
+  const glossaryTerms = KNOWN_GLOSSARY_TERMS.map(normalizeDefinitionKey).filter(
+    Boolean
+  )
+  const glossarySet = new Set(glossaryTerms)
+  const candidates: CandidateTerm[] = Array.from(glossarySet).map((term) => ({
+    term,
+    source: "glossary",
+  }))
+
+  if (definitions) {
+    const seenCached = new Set<string>()
+    for (const [rawKey, definition] of Object.entries(definitions)) {
+      if (!definition) continue
+      const normalized = normalizeDefinitionKey(rawKey)
+      if (!normalized || glossarySet.has(normalized) || seenCached.has(normalized)) {
+        continue
+      }
+      seenCached.add(normalized)
+      candidates.push({ term: normalized, source: "cached" })
+    }
+  }
+
+  return candidates.sort((a, b) => {
+    if (b.term.length !== a.term.length) return b.term.length - a.term.length
+    if (a.source === b.source) return 0
+    return a.source === "glossary" ? -1 : 1
+  })
+}
+
+function renderUnbracketedSegment(
   segment: string,
   keyPrefix: string,
   options?: ParseQuestionTooltipOptions
 ): React.ReactNode {
-  const definitions = options?.definitions
-  if (!segment || !definitions || Object.keys(definitions).length === 0) {
-    return segment
-  }
+  if (!segment) return segment
 
-  const terms = Array.from(
-    new Set(
-      Object.keys(definitions)
-        .map(normalizeDefinitionKey)
-        .filter(Boolean)
-    )
-  ).sort((a, b) => b.length - a.length)
-  if (terms.length === 0) return segment
+  const candidates = buildUnbracketedCandidates(options?.definitions)
+  if (candidates.length === 0) return segment
 
   const segmentLower = segment.toLowerCase()
   const rendered: React.ReactNode[] = []
   let cursor = 0
 
   while (cursor < segment.length) {
-    let earliest: { index: number; term: string } | null = null
+    let earliest: { index: number; term: string; source: TermSource } | null = null
 
-    for (const term of terms) {
-      const index = findTermOccurrence(segmentLower, term, cursor)
+    for (const candidate of candidates) {
+      const index = findTermOccurrence(segmentLower, candidate.term, cursor)
       if (index === -1) continue
       if (
         !earliest ||
         index < earliest.index ||
-        (index === earliest.index && term.length > earliest.term.length)
+        (index === earliest.index &&
+          (candidate.term.length > earliest.term.length ||
+            (candidate.term.length === earliest.term.length &&
+              candidate.source === "glossary" &&
+              earliest.source !== "glossary")))
       ) {
-        earliest = { index, term }
+        earliest = { index, term: candidate.term, source: candidate.source }
       }
     }
 
@@ -101,17 +135,30 @@ function renderSegmentWithCachedTerms(
       earliest.index,
       earliest.index + earliest.term.length
     )
-    rendered.push(
-      <button
-        key={`${keyPrefix}-${earliest.index}`}
-        type="button"
-        onClick={() => options?.onInspectTerm?.(matchedText)}
-        onMouseEnter={() => options?.onInspectTerm?.(matchedText)}
-        className="inline underline decoration-dotted decoration-cyan-400 underline-offset-4 text-cyan-200 hover:text-cyan-100 cursor-pointer"
-      >
-        {matchedText}
-      </button>
-    )
+
+    if (earliest.source === "glossary") {
+      rendered.push(
+        <ValerieTooltip
+          key={`${keyPrefix}-auto-${earliest.index}`}
+          word={matchedText.toLowerCase()}
+        >
+          {matchedText}
+        </ValerieTooltip>
+      )
+    } else {
+      rendered.push(
+        <button
+          key={`${keyPrefix}-cached-${earliest.index}`}
+          type="button"
+          onClick={() => options?.onInspectTerm?.(matchedText)}
+          onMouseEnter={() => options?.onInspectTerm?.(matchedText)}
+          className="inline underline decoration-dotted decoration-cyan-400 underline-offset-4 text-cyan-200 hover:text-cyan-100 cursor-pointer"
+        >
+          {matchedText}
+        </button>
+      )
+    }
+
     cursor = earliest.index + earliest.term.length
   }
 
@@ -133,82 +180,38 @@ export function parseQuestionWithTooltips(
 ): React.ReactNode {
   if (!text) return null
 
-  // 1. Check for explicit bracketed syntax like [[pedestrian-only zone]]
   const bracketRegex = /\[\[(.*?)\]\]/g
   const parts: React.ReactNode[] = []
   let lastIndex = 0
   let match: RegExpExecArray | null
 
-  if (text.includes("[[")) {
-    while ((match = bracketRegex.exec(text)) !== null) {
-      if (match.index > lastIndex) {
-        parts.push(
-          renderSegmentWithCachedTerms(
-            text.substring(lastIndex, match.index),
-            `pre-bracket-${match.index}`,
-            options
-          )
-        )
-      }
-      const term = match[1]
+  // 1. Preserve explicit bracketed syntax like [[pedestrian-only zone]],
+  // while matching built-in glossary and cached terms across unbracketed segments.
+  while ((match = bracketRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
       parts.push(
-        <ValerieTooltip key={`bracket-${match.index}`} word={term}>
-          {term}
-        </ValerieTooltip>
-      )
-      lastIndex = match.index + match[0].length
-    }
-    if (lastIndex < text.length) {
-      parts.push(
-        renderSegmentWithCachedTerms(
-          text.substring(lastIndex),
-          `post-bracket-${lastIndex}`,
+        renderUnbracketedSegment(
+          text.substring(lastIndex, match.index),
+          `pre-bracket-${match.index}`,
           options
         )
       )
     }
-    return <>{parts}</>
-  }
-
-  // 2. Automatic keyword extraction
-  const escapedTerms = [...KNOWN_GLOSSARY_TERMS].sort((a, b) => b.length - a.length)
-  const regex = new RegExp(`\\b(${escapedTerms.join("|")})\\b`, "gi")
-
-  const elements: React.ReactNode[] = []
-  let currIndex = 0
-  let keywordMatch: RegExpExecArray | null
-
-  while ((keywordMatch = regex.exec(text)) !== null) {
-    if (keywordMatch.index > currIndex) {
-      elements.push(
-        renderSegmentWithCachedTerms(
-          text.substring(currIndex, keywordMatch.index),
-          `pre-kw-${keywordMatch.index}`,
-          options
-        )
-      )
-    }
-    const matchedTerm = keywordMatch[0]
-    elements.push(
-      <ValerieTooltip
-        key={`auto-${keywordMatch.index}`}
-        word={matchedTerm.toLowerCase()}
-      >
-        {matchedTerm}
+    const term = match[1]
+    parts.push(
+      <ValerieTooltip key={`bracket-${match.index}`} word={term}>
+        {term}
       </ValerieTooltip>
     )
-    currIndex = keywordMatch.index + matchedTerm.length
+    lastIndex = match.index + match[0].length
   }
 
-  if (currIndex < text.length) {
-    elements.push(
-      renderSegmentWithCachedTerms(
-        text.substring(currIndex),
-        `post-kw-${currIndex}`,
-        options
-      )
+  if (lastIndex < text.length) {
+    const prefix = lastIndex === 0 ? "seg" : `post-bracket-${lastIndex}`
+    parts.push(
+      renderUnbracketedSegment(text.substring(lastIndex), prefix, options)
     )
   }
 
-  return <>{elements}</>
+  return <>{parts}</>
 }
