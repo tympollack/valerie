@@ -8,28 +8,40 @@ export interface ActiveTermDefinition {
 }
 
 const MAX_BATCH_CANDIDATES = 40;
+const MAX_BATCH_REQUESTS = 8;
+const MIN_CANDIDATE_LENGTH = 4;
+const MAX_CANDIDATE_LENGTH = 200;
 const MAX_PHRASE_WORDS = 3;
 
-function buildCandidateTerms(proposition: string): string[] {
+export function buildCandidateTerms(proposition: string): string[] {
   const tokens = proposition
     .toLowerCase()
     .replace(/[^\w\s-]/g, " ")
     .split(/\s+/)
+    .map((token) => token.replace(/^-+|-+$/g, ""))
     .filter(Boolean);
 
   const singleWords = Array.from(
-    new Set(tokens.filter((word) => word.length >= 4))
+    new Set(
+      tokens.filter(
+        (word) =>
+          word.length >= MIN_CANDIDATE_LENGTH &&
+          word.length <= MAX_CANDIDATE_LENGTH
+      )
+    )
   );
   const phrases: string[] = [];
   const seenPhrases = new Set<string>();
 
   for (let length = 2; length <= MAX_PHRASE_WORDS; length++) {
     for (let index = 0; index + length <= tokens.length; index++) {
-      const parts = tokens.slice(index, index + length);
-      const contentWordCount = parts.filter((part) => part.length >= 4).length;
-      if (contentWordCount < 2) continue;
-
-      const phrase = parts.join(" ");
+      const phrase = tokens.slice(index, index + length).join(" ");
+      if (
+        phrase.length < MIN_CANDIDATE_LENGTH ||
+        phrase.length > MAX_CANDIDATE_LENGTH
+      ) {
+        continue;
+      }
       if (!seenPhrases.has(phrase)) {
         seenPhrases.add(phrase);
         phrases.push(phrase);
@@ -37,13 +49,32 @@ function buildCandidateTerms(proposition: string): string[] {
     }
   }
 
-  return [...singleWords, ...phrases].slice(0, MAX_BATCH_CANDIDATES);
+  return [...singleWords, ...phrases].slice(
+    0,
+    MAX_BATCH_CANDIDATES * MAX_BATCH_REQUESTS
+  );
+}
+
+function chunkCandidates(
+  candidates: string[],
+  batchSize: number,
+  maxBatches: number
+): string[][] {
+  const batches: string[][] = [];
+  for (
+    let index = 0;
+    index < candidates.length && batches.length < maxBatches;
+    index += batchSize
+  ) {
+    batches.push(candidates.slice(index, index + batchSize));
+  }
+  return batches;
 }
 
 /**
- * Batch-fetches cached definitions for candidate terms (>= 4 chars) in a
- * proposition from GET /api/simplify-word and supports on-demand inspection
- * with POST /api/simplify-word fallback.
+ * Batch-fetches cached definitions for candidate terms and phrases (>= 4 chars)
+ * in a proposition from GET /api/simplify-word across bounded batches and
+ * supports on-demand inspection with POST /api/simplify-word fallback.
  */
 export function useCachedTermDefinitions(
   proposition: string,
@@ -51,26 +82,34 @@ export function useCachedTermDefinitions(
 ) {
   const [definitionState, setDefinitionState] = useState<{
     proposition: string;
+    readingLevel: string;
     map: Record<string, string>;
-  }>({ proposition, map: {} });
+  }>({ proposition, readingLevel, map: {} });
   const [activeState, setActiveState] = useState<{
     proposition: string;
+    readingLevel: string;
     term: ActiveTermDefinition | null;
-  }>({ proposition, term: null });
+  }>({ proposition, readingLevel, term: null });
 
   const definitions = useMemo(
     () =>
-      definitionState.proposition === proposition ? definitionState.map : {},
-    [definitionState, proposition]
+      definitionState.proposition === proposition &&
+      definitionState.readingLevel === readingLevel
+        ? definitionState.map
+        : {},
+    [definitionState, proposition, readingLevel]
   );
   const activeTerm =
-    activeState.proposition === proposition ? activeState.term : null;
+    activeState.proposition === proposition &&
+    activeState.readingLevel === readingLevel
+      ? activeState.term
+      : null;
 
   const setActiveTerm = useCallback(
     (term: ActiveTermDefinition | null) => {
-      setActiveState({ proposition, term });
+      setActiveState({ proposition, readingLevel, term });
     },
-    [proposition]
+    [proposition, readingLevel]
   );
 
   useEffect(() => {
@@ -82,17 +121,39 @@ export function useCachedTermDefinitions(
       return;
     }
 
-    const params = new URLSearchParams({
-      words: candidates.join(","),
-      level: readingLevel,
-    });
+    const batches = chunkCandidates(
+      candidates,
+      MAX_BATCH_CANDIDATES,
+      MAX_BATCH_REQUESTS
+    );
 
-    Promise.resolve()
-      .then(() => fetch(`/api/simplify-word?${params.toString()}`))
-      .then((r) => r.json())
-      .then((d) => {
-        if (!cancelled && d?.definitions) {
-          setDefinitionState({ proposition, map: d.definitions });
+    Promise.all(
+      batches.map((batch) => {
+        const params = new URLSearchParams({
+          words: batch.join(","),
+          level: readingLevel,
+        });
+
+        return Promise.resolve()
+          .then(() => fetch(`/api/simplify-word?${params.toString()}`))
+          .then((r) => r.json())
+          .catch(() => null);
+      })
+    )
+      .then((responses) => {
+        if (cancelled) return;
+        const merged: Record<string, string> = {};
+        let hasDefinitions = false;
+
+        for (const response of responses) {
+          if (response?.definitions && typeof response.definitions === "object") {
+            hasDefinitions = true;
+            Object.assign(merged, response.definitions);
+          }
+        }
+
+        if (hasDefinitions) {
+          setDefinitionState({ proposition, readingLevel, map: merged });
         }
       })
       .catch(() => {});
@@ -110,6 +171,7 @@ export function useCachedTermDefinitions(
       if (definitions[key]) {
         setActiveState({
           proposition,
+          readingLevel,
           term: { word: rawWord, text: definitions[key] },
         });
         return;
@@ -131,13 +193,18 @@ export function useCachedTermDefinitions(
         if (data?.definition) {
           setDefinitionState((prev) => ({
             proposition,
+            readingLevel,
             map: {
-              ...(prev.proposition === proposition ? prev.map : {}),
+              ...(prev.proposition === proposition &&
+              prev.readingLevel === readingLevel
+                ? prev.map
+                : {}),
               [key]: data.definition,
             },
           }));
           setActiveState({
             proposition,
+            readingLevel,
             term: { word: rawWord, text: data.definition },
           });
         }
