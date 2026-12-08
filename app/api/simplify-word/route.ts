@@ -98,6 +98,58 @@ function extractTrustedClientIp(req: NextRequest): string {
   return "anonymous";
 }
 
+export async function GET(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const level = (searchParams.get("level") || "general").trim().toLowerCase();
+    const rawWords = (searchParams.get("words") || "")
+      .split(",")
+      .map((w) => w.trim().toLowerCase().replace(/^[^\w-]+|[^\w-]+$/g, ""))
+      .filter((w) => w.length >= 4 && w.length <= 200);
+
+    const uniqueWords = Array.from(new Set(rawWords)).slice(0, 40);
+    if (uniqueWords.length === 0) {
+      return NextResponse.json({ definitions: {} });
+    }
+
+    const targetLanguage = "en";
+    const hashEntries = await Promise.all(
+      uniqueWords.map(async (word) => {
+        const hash = await sha256Hex(`${word}:${targetLanguage}:${level}`);
+        return [hash, word] as const;
+      })
+    );
+    const hashToWord = new Map(hashEntries);
+
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .schema("valerie")
+      .from("content_cache")
+      .select("original_text_hash, cached_translation")
+      .in("original_text_hash", hashEntries.map(([hash]) => hash))
+      .eq("target_language", targetLanguage)
+      .eq("target_reading_level", level);
+
+    if (error) {
+      return NextResponse.json({ definitions: {}, error: error.message }, { status: 200 });
+    }
+
+    const definitions: Record<string, string> = {};
+    for (const row of data ?? []) {
+      const key = row.original_text_hash
+        ? hashToWord.get(row.original_text_hash)
+        : undefined;
+      if (key && row.cached_translation && !definitions[key]) {
+        definitions[key] = row.cached_translation;
+      }
+    }
+
+    return NextResponse.json({ definitions });
+  } catch {
+    return NextResponse.json({ definitions: {} }, { status: 200 });
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();

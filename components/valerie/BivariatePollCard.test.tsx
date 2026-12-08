@@ -345,4 +345,368 @@ describe("BivariatePollCard Component", () => {
 
     expect(screen.getByTestId("stance-relative-weight")).toHaveTextContent("Standard Civic Stance");
   });
+
+  it("batch-fetches cached terms and highlights matching proposition words with dotted underline", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        definitions: {
+          reciprocity:
+            "Reciprocity is a principle where two parties exchange mutual concessions.",
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-reciprocity"
+          questionText="Governments should adhere to principles of reciprocity in international relations."
+        />
+      );
+
+      await waitFor(() => {
+        expect(mockFetch).toHaveBeenCalledWith(
+          expect.stringMatching(/^\/api\/simplify-word\?words=.*&level=general$/)
+        );
+      });
+
+      const termButton = await screen.findByRole("button", {
+        name: "reciprocity",
+      });
+      expect(termButton).toHaveClass("decoration-dotted", "decoration-cyan-400");
+
+      // Inspecting the term displays the definition callout without extra POST
+      fireEvent.click(termButton);
+
+      const callout = await screen.findByTestId("active-term-definition");
+      expect(callout).toHaveTextContent("reciprocity:");
+      expect(callout).toHaveTextContent(
+        "Reciprocity is a principle where two parties exchange mutual concessions."
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Closing the callout dismisses it
+      fireEvent.click(
+        screen.getByRole("button", { name: /Close term definition/i })
+      );
+      expect(
+        screen.queryByTestId("active-term-definition")
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("requests and highlights cached multi-word phrases longest-first", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        definitions: {
+          "eminent domain":
+            "Eminent domain is the government power to take private property for public use with compensation.",
+          domain: "A domain is an area of control or knowledge.",
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-eminent-domain"
+          questionText="Should the city use eminent domain to protect the transit corridor?"
+        />
+      );
+
+      await waitFor(() => {
+        expect(mockFetch).toHaveBeenCalledWith(
+          expect.stringMatching(/^\/api\/simplify-word\?words=.*&level=general$/)
+        );
+      });
+
+      const requestUrl = mockFetch.mock.calls[0][0] as string;
+      const params = new URLSearchParams(requestUrl.split("?")[1]);
+      expect(params.get("words")).toContain("eminent domain");
+
+      const phraseButton = await screen.findByRole("button", {
+        name: "eminent domain",
+      });
+      expect(phraseButton).toHaveClass("decoration-dotted", "decoration-cyan-400");
+      expect(
+        screen.queryByRole("button", { name: "domain" })
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(phraseButton);
+
+      const callout = await screen.findByTestId("active-term-definition");
+      expect(callout).toHaveTextContent("eminent domain:");
+      expect(callout).toHaveTextContent(
+        "Eminent domain is the government power to take private property for public use with compensation."
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("prefers longer cached phrases over shorter built-in glossary entries like zoning ordinance", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        definitions: {
+          "zoning ordinance":
+            "A zoning ordinance is a local law defining permitted land uses and building rules across districts.",
+          zoning: "Municipal regulations that dictate how property can be used.",
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-zoning-ordinance"
+          questionText="Should the city revise its zoning ordinance to allow mixed-use housing near transit?"
+        />
+      );
+
+      const phraseButton = await screen.findByRole("button", {
+        name: "zoning ordinance",
+      });
+      expect(phraseButton).toHaveClass("decoration-dotted", "decoration-cyan-400");
+      expect(
+        screen.queryByRole("button", { name: "Learn about zoning" })
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(phraseButton);
+
+      const callout = await screen.findByTestId("active-term-definition");
+      expect(callout).toHaveTextContent("zoning ordinance:");
+      expect(callout).toHaveTextContent(
+        "A zoning ordinance is a local law defining permitted land uses and building rules across districts."
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("preserves explicit bracket markup and glossary-only tooltips alongside cached terms", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        definitions: {
+          "eminent domain":
+            "Eminent domain is the government power to take private property for public use with compensation.",
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-mixed-markup"
+          questionText="Should [[congestion pricing]] fund zoning reforms and eminent domain acquisitions?"
+        />
+      );
+
+      expect(
+        screen.getByRole("button", { name: "Learn about congestion pricing" })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Learn about zoning" })
+      ).toBeInTheDocument();
+
+      const cachedButton = await screen.findByRole("button", {
+        name: "eminent domain",
+      });
+      expect(cachedButton).toHaveClass("decoration-dotted", "decoration-cyan-400");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("includes cached phrases with short constituent words like due process as one interactive phrase", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        definitions: {
+          "due process":
+            "Due process guarantees fair legal procedures before the government deprives someone of rights or property.",
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-due-process"
+          questionText="Should municipal licensing boards guarantee due process before revoking permits?"
+        />
+      );
+
+      await waitFor(() => {
+        expect(mockFetch).toHaveBeenCalledWith(
+          expect.stringMatching(/^\/api\/simplify-word\?words=.*&level=general$/)
+        );
+      });
+
+      const requestUrl = mockFetch.mock.calls[0][0] as string;
+      const words = (new URLSearchParams(requestUrl.split("?")[1]).get("words") || "").split(",");
+      expect(words).toContain("due process");
+      expect(words).not.toContain("due");
+
+      const phraseButton = await screen.findByRole("button", {
+        name: "due process",
+      });
+      expect(phraseButton).toHaveClass("decoration-dotted", "decoration-cyan-400");
+
+      fireEvent.click(phraseButton);
+
+      const callout = await screen.findByTestId("active-term-definition");
+      expect(callout).toHaveTextContent("due process:");
+      expect(callout).toHaveTextContent(
+        "Due process guarantees fair legal procedures before the government deprives someone of rights or property."
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("fetches bounded batches so a prewarmed three-word term near the end of a full-length question is highlighted", async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string) => {
+      const params = new URLSearchParams(url.split("?")[1]);
+      const words = (params.get("words") || "").split(",").filter(Boolean);
+      const definitions: Record<string, string> = {};
+      if (words.includes("carbon border adjustment")) {
+        definitions["carbon border adjustment"] =
+          "A carbon border adjustment applies a tariff on imported goods based on their embedded emissions.";
+      }
+      return {
+        ok: true,
+        json: async () => ({ definitions }),
+      };
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-carbon-border"
+          questionText="Should regional industrial manufacturers and municipal utility providers adopt strict emissions accounting rules alongside a carbon border adjustment?"
+        />
+      );
+
+      const phraseButton = await screen.findByRole("button", {
+        name: "carbon border adjustment",
+      });
+      expect(phraseButton).toHaveClass("decoration-dotted", "decoration-cyan-400");
+      expect(mockFetch.mock.calls.length).toBeGreaterThan(1);
+
+      for (const [url] of mockFetch.mock.calls) {
+        const words = (
+          new URLSearchParams((url as string).split("?")[1]).get("words") || ""
+        )
+          .split(",")
+          .filter(Boolean);
+        expect(words.length).toBeLessThanOrEqual(40);
+      }
+
+      const callCountAfterBatch = mockFetch.mock.calls.length;
+      fireEvent.click(phraseButton);
+
+      const callout = await screen.findByTestId("active-term-definition");
+      expect(callout).toHaveTextContent("carbon border adjustment:");
+      expect(callout).toHaveTextContent(
+        "A carbon border adjustment applies a tariff on imported goods based on their embedded emissions."
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(callCountAfterBatch);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("matches hyphenated built-in glossary terms unless a longer cached compound replaces them", async () => {
+    const mockEmptyFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ definitions: {} }),
+    });
+    vi.stubGlobal("fetch", mockEmptyFetch);
+
+    try {
+      const { unmount } = render(
+        <BivariatePollCard
+          pollId="test-poll-hyphen-glossary"
+          questionText="Should the council update zoning-related permits?"
+        />
+      );
+
+      const glossaryBtn = await screen.findByRole("button", {
+        name: "Learn about zoning",
+      });
+      expect(glossaryBtn).toHaveTextContent("zoning");
+      unmount();
+
+      const mockCachedFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          definitions: {
+            "zoning-related":
+              "Zoning-related refers to land-use rules tied to municipal zoning classifications.",
+          },
+        }),
+      });
+      vi.stubGlobal("fetch", mockCachedFetch);
+
+      render(
+        <BivariatePollCard
+          pollId="test-poll-hyphen-cached"
+          questionText="Should the council update zoning-related permits?"
+        />
+      );
+
+      const cachedBtn = await screen.findByRole("button", {
+        name: "zoning-related",
+      });
+      expect(cachedBtn).toHaveClass("decoration-dotted", "decoration-cyan-400");
+      expect(
+        screen.queryByRole("button", { name: "Learn about zoning" })
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("preserves exact built-in glossary match offsets after Unicode capital dotted I", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ definitions: {} }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    try {
+      render(
+        <BivariatePollCard
+          pollId="test-poll-unicode-dotted-i"
+          questionText="Should İstanbul revise zoning rules?"
+        />
+      );
+
+      const glossaryBtn = await screen.findByRole("button", {
+        name: "Learn about zoning",
+      });
+      expect(glossaryBtn).toHaveTextContent(/^zoning\??$/);
+      expect(glossaryBtn.textContent?.replace(/\?$/, "")).toBe("zoning");
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
+        "Should İstanbul revise zoning? rules?"
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
