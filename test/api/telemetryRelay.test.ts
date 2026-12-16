@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/telemetry/route";
+import { config as middlewareConfig } from "@/middleware";
 import { MAX_TELEMETRY_BATCH_BYTES } from "@/lib/telemetry/config";
 
 describe("POST /api/telemetry relay", () => {
@@ -242,5 +243,21 @@ describe("POST /api/telemetry relay", () => {
     });
     expect((await POST(invalidUtf8Req)).status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("excludes /api/telemetry from middleware matcher so Next.js does not clone/buffer 10MB bodies", () => {
+    const [pattern] = middlewareConfig.matcher;
+    const matcherRegex = new RegExp(`^${pattern}$`);
+
+    expect(matcherRegex.test("/api/telemetry")).toBe(false);
+    expect(matcherRegex.test("/api/telemetry/extra")).toBe(false);
+
+    // Protected & standard routes remain covered by middleware
+    expect(matcherRegex.test("/")).toBe(true);
+    expect(matcherRegex.test("/vote")).toBe(true);
+    expect(matcherRegex.test("/api/vote")).toBe(true);
+    expect(matcherRegex.test("/api/health")).toBe(true);
+    expect(matcherRegex.test("/polls/123")).toBe(true);
+    expect(matcherRegex.test("/api/telemetry-other")).toBe(true);
   });
 });
