@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/telemetry/route";
+import { config as middlewareConfig } from "@/middleware";
+import { MAX_TELEMETRY_BATCH_BYTES } from "@/lib/telemetry/config";
 
 describe("POST /api/telemetry relay", () => {
   const originalEnv = { ...process.env };
@@ -173,5 +175,89 @@ describe("POST /api/telemetry relay", () => {
 
     const res = await POST(req);
     expect(res.status).toBe(503);
+  });
+
+  it("rejects oversized Content-Length before reading the body stream", async () => {
+    const fetchMock = vi.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const req = new NextRequest("https://www.votary.app/api/telemetry", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(MAX_TELEMETRY_BATCH_BYTES + 8192),
+      },
+      body: JSON.stringify({ events: [] }),
+    });
+    const getReaderSpy = vi.spyOn(req.body!, "getReader");
+
+    const res = await POST(req);
+    expect(res.status).toBe(413);
+    expect(getReaderSpy).not.toHaveBeenCalled();
+    expect(req.bodyUsed).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("aborts and rejects chunked streams once bytes exceed the cap", async () => {
+    const fetchMock = vi.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    let chunksEmitted = 0;
+    let cancelled = false;
+    const chunkSize = 16384;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksEmitted += 1;
+        controller.enqueue(new Uint8Array(chunkSize).fill(0x61));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+
+    const req = new NextRequest("https://www.votary.app/api/telemetry", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: stream,
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(413);
+    expect(cancelled).toBe(true);
+    expect(chunksEmitted).toBe(3); // 3 * 16384 = 49152 > 36864 cap; stops immediately
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects empty and invalid UTF-8 telemetry bodies with 400", async () => {
+    const fetchMock = vi.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const emptyReq = new NextRequest("https://www.votary.app/api/telemetry", {
+      method: "POST",
+    });
+    expect((await POST(emptyReq)).status).toBe(400);
+
+    const invalidUtf8Req = new NextRequest("https://www.votary.app/api/telemetry", {
+      method: "POST",
+      body: new Uint8Array([0xff, 0xfe, 0xfd]),
+    });
+    expect((await POST(invalidUtf8Req)).status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("excludes /api/telemetry from middleware matcher so Next.js does not clone/buffer 10MB bodies", () => {
+    const [pattern] = middlewareConfig.matcher;
+    const matcherRegex = new RegExp(`^${pattern}$`);
+
+    expect(matcherRegex.test("/api/telemetry")).toBe(false);
+    expect(matcherRegex.test("/api/telemetry/extra")).toBe(false);
+
+    // Protected & standard routes remain covered by middleware
+    expect(matcherRegex.test("/")).toBe(true);
+    expect(matcherRegex.test("/vote")).toBe(true);
+    expect(matcherRegex.test("/api/vote")).toBe(true);
+    expect(matcherRegex.test("/api/health")).toBe(true);
+    expect(matcherRegex.test("/polls/123")).toBe(true);
+    expect(matcherRegex.test("/api/telemetry-other")).toBe(true);
   });
 });
