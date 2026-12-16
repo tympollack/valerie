@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({
 import {
   ValerieTelemetryProvider,
   isLocalTelemetryHost,
+  resolveUpstreamHubTelemetryEndpoint,
   resolveValerieTelemetryConfig,
   sanitizeValerieTelemetryPath,
 } from "@/components/telemetry/ValerieTelemetryProvider";
@@ -33,11 +34,15 @@ describe("ValerieTelemetryProvider", () => {
 
   it("sanitizes query tokens, hash fragments, and oversized paths", () => {
     expect(sanitizeValerieTelemetryPath(null)).toBe("/");
-    expect(sanitizeValerieTelemetryPath("/auth/callback?code=secret#access_token=abc")).toBe(
-      "/auth/callback"
+    expect(
+      sanitizeValerieTelemetryPath("/auth/callback?code=secret#access_token=abc")
+    ).toBe("/auth/callback");
+    expect(sanitizeValerieTelemetryPath("/poll/123?token=hmac-secret")).toBe(
+      "/poll/123"
     );
-    expect(sanitizeValerieTelemetryPath("/poll/123?token=hmac-secret")).toBe("/poll/123");
-    expect(sanitizeValerieTelemetryPath("///decree//abc//")).toBe("/decree/abc/");
+    expect(sanitizeValerieTelemetryPath("///decree//abc//")).toBe(
+      "/decree/abc/"
+    );
 
     const longPath = `/${"a".repeat(300)}`;
     expect(sanitizeValerieTelemetryPath(longPath)).toHaveLength(240);
@@ -51,34 +56,51 @@ describe("ValerieTelemetryProvider", () => {
     expect(isLocalTelemetryHost("10.0.0.15")).toBe(true);
     expect(isLocalTelemetryHost("172.16.0.10")).toBe(true);
     expect(isLocalTelemetryHost("valerie.sunshade.icu")).toBe(false);
+    expect(isLocalTelemetryHost("www.votary.app")).toBe(false);
     expect(isLocalTelemetryHost("valerie-stag.sunshade.icu")).toBe(false);
   });
 
-  it("resolves production, staging, local, and explicit Hub endpoints", () => {
+  it("resolves same-origin relay config and upstream Hub endpoints", () => {
+    delete process.env.HUB_TELEMETRY_ENDPOINT;
     delete process.env.NEXT_PUBLIC_ANALYTICS_ENDPOINT;
     delete process.env.NEXT_PUBLIC_HUB_API_URL;
     delete process.env.NEXT_PUBLIC_ENVIRONMENT;
     delete process.env.NEXT_PUBLIC_VERCEL_ENV;
+    delete process.env.VERCEL_ENV;
 
     expect(resolveValerieTelemetryConfig("valerie.sunshade.icu")).toEqual({
-      endpoint: "https://hub.sunshade.icu/api/telemetry",
+      endpoint: "/api/telemetry",
       enabled: true,
     });
-
+    expect(resolveValerieTelemetryConfig("www.votary.app")).toEqual({
+      endpoint: "/api/telemetry",
+      enabled: true,
+    });
     expect(resolveValerieTelemetryConfig("valerie-stag.sunshade.icu")).toEqual({
-      endpoint: "https://hub-stag.sunshade.icu/api/telemetry",
+      endpoint: "/api/telemetry",
       enabled: true,
     });
-
     expect(resolveValerieTelemetryConfig("valerie-preview.vercel.app")).toEqual({
-      endpoint: "https://hub-stag.sunshade.icu/api/telemetry",
+      endpoint: "/api/telemetry",
       enabled: true,
     });
-
     expect(resolveValerieTelemetryConfig("192.168.1.20")).toEqual({
-      endpoint: "https://hub-stag.sunshade.icu/api/telemetry",
+      endpoint: "/api/telemetry",
       enabled: false,
     });
+
+    expect(resolveUpstreamHubTelemetryEndpoint("valerie.sunshade.icu")).toBe(
+      "https://hub.sunshade.icu/api/telemetry"
+    );
+    expect(resolveUpstreamHubTelemetryEndpoint("www.votary.app")).toBe(
+      "https://hub.sunshade.icu/api/telemetry"
+    );
+    expect(resolveUpstreamHubTelemetryEndpoint("valerie-stag.sunshade.icu")).toBe(
+      "https://hub-stag.sunshade.icu/api/telemetry"
+    );
+    expect(resolveUpstreamHubTelemetryEndpoint("valerie-preview.vercel.app")).toBe(
+      "https://hub-stag.sunshade.icu/api/telemetry"
+    );
 
     process.env.NEXT_PUBLIC_HUB_API_URL = "https://hub-stag.sunshade.icu/";
     expect(resolveValerieTelemetryConfig("localhost")).toEqual({
@@ -86,19 +108,20 @@ describe("ValerieTelemetryProvider", () => {
       enabled: true,
     });
 
-    process.env.NEXT_PUBLIC_ANALYTICS_ENDPOINT = "https://custom.sunshade.icu/ingest";
+    process.env.NEXT_PUBLIC_ANALYTICS_ENDPOINT =
+      "https://custom.sunshade.icu/ingest";
     expect(resolveValerieTelemetryConfig("localhost")).toEqual({
       endpoint: "https://custom.sunshade.icu/ingest",
       enabled: true,
     });
   });
 
-  it("posts cookieless pageview batches to Hub /api/telemetry without query/hash tokens", async () => {
+  it("posts cookieless pageview batches to same-origin /api/telemetry on www.votary.app", async () => {
     delete process.env.NEXT_PUBLIC_ANALYTICS_ENDPOINT;
     delete process.env.NEXT_PUBLIC_HUB_API_URL;
     Object.defineProperty(window, "location", {
       configurable: true,
-      value: { hostname: "valerie-stag.sunshade.icu" },
+      value: { hostname: "www.votary.app" },
     });
     mockPathname = "/poll/poll-42?token=secret-action-token";
 
@@ -124,7 +147,7 @@ describe("ValerieTelemetryProvider", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://hub-stag.sunshade.icu/api/telemetry");
+    expect(url).toBe("/api/telemetry");
     const body = JSON.parse((init as RequestInit).body as string);
     expect(body.events[0]).toMatchObject({
       name: "pageview",
