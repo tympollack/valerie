@@ -20,6 +20,7 @@
     "@base-ui/react": "^1.6.0",
     "@digitalcanopy/analytics": "^0.3.0",
     "@digitalcanopy/health": "^0.2.1",
+    "@digitalcanopy/security": "^0.2.0",
     "@digitalcanopy/supabase": "^0.2.0",
     "@digitalcanopy/ui": "^0.4.2",
     "@react-email/components": "^1.0.12",
