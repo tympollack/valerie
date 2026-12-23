@@ -1,10 +1,34 @@
 import type { NextConfig } from "next";
-import { createNextSecurityHeaders } from "@digitalcanopy/security/next";
-import { createSunshadeCspDirectives } from "@digitalcanopy/security";
+import {
+  buildSecurityHeaders,
+  createSunshadeCspDirectives,
+  mergeCspDirectives,
+} from "@digitalcanopy/security";
 
 const cspDirectives = createSunshadeCspDirectives({
   environment: "production",
   additionalConnectSrc: ["https://*.sunshade.icu", "wss://*.sunshade.icu"],
+});
+
+const embedCspDirectives = mergeCspDirectives(cspDirectives, {
+  "frame-ancestors": false,
+});
+embedCspDirectives["frame-ancestors"] = ["https:"];
+
+const standardHeaders = buildSecurityHeaders({
+  environment: "production",
+  csp: cspDirectives,
+  // Keep Report-Only until per-request nonce middleware authorizes Next.js inline bootstrap scripts (TASK-SEC-CSP-ROLLOUT).
+  cspReportOnly: true,
+  hsts: true,
+});
+
+const embedHeaders = buildSecurityHeaders({
+  environment: "production",
+  frameOptions: false,
+  csp: embedCspDirectives,
+  cspReportOnly: true,
+  hsts: true,
 });
 
 const nextConfig: NextConfig = {
@@ -14,12 +38,25 @@ const nextConfig: NextConfig = {
   },
   transpilePackages: ["@digitalcanopy/supabase", "@digitalcanopy/ui"],
   async headers() {
-    return createNextSecurityHeaders({
-      environment: "production",
-      csp: cspDirectives,
-      cspReportOnly: process.env.SECURITY_CSP_REPORT_ONLY !== "false",
-      hsts: true,
-    });
+    return [
+      {
+        source: "/((?!decree/).*)",
+        headers: standardHeaders,
+      },
+      {
+        source: "/decree/:path*",
+        missing: [
+          { type: "query", key: "embed", value: "badge" },
+          { type: "query", key: "embed", value: "1" },
+        ],
+        headers: standardHeaders,
+      },
+      {
+        source: "/decree/:path*",
+        has: [{ type: "query", key: "embed", value: "(?:badge|1)" }],
+        headers: embedHeaders,
+      },
+    ];
   },
   turbopack: {
     resolveAlias: {
