@@ -12,7 +12,7 @@ import type { Env, NewsCluster, HeraldIngestResult, CronRunSummary } from "./typ
 
 const SENSITIVE_PARAM_REGEX = /([a-z0-9_-]*(?:token|password|authorization|cookie|service_role_key|api_key|secret|key))\s*[:=]\s*([^\s,"'&]+)/gi;
 const BEARER_TOKEN_REGEX = /(Bearer\s+)[A-Za-z0-9_\-.]+/gi;
-const JWT_TOKEN_REGEX = /eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]+/g;
+const JWT_TOKEN_REGEX = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+/g;
 
 /**
  * Redacts tokens, passwords, bearer tokens, headers, and JWTs from logs and error strings.
