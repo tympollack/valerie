@@ -35,7 +35,7 @@ export async function executeHeraldCronCycle(
   const maxClusters = parseInt(env.MAX_CLUSTERS_PER_RUN || "3", 10);
   const errors: string[] = [];
 
-  let articles: NewsArticle[] = overrideArticles ? [...overrideArticles] : [];
+  const articles: NewsArticle[] = overrideArticles ? [...overrideArticles] : [];
 
   // 1. Harvest articles from GDELT 2.0 (if not overridden by test/mock)
   if (!overrideArticles) {
