@@ -95,6 +95,7 @@ export function sanitizeReturnTo(
   }
 
   // Strip control characters and whitespace
+  // eslint-disable-next-line no-control-regex -- control chars are exactly what this redirect sanitizer strips
   const cleaned = target.replace(/[\x00-\x1F\x7F\s]+/g, "").trim()
   if (cleaned.includes("\\") || cleaned.startsWith("//")) {
     return "/deliberation"

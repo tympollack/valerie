@@ -325,7 +325,7 @@ export async function POST(req: NextRequest) {
 
     // 4. Fallback: Lookup local educational glossary or construct empathetic definition
     const directFallback = FALLBACK_DEFINITIONS[normalizedWord] ||
-      FALLBACK_DEFINITIONS[normalizedWord.replace(/[_\-]/g, " ")];
+      FALLBACK_DEFINITIONS[normalizedWord.replace(/[_-]/g, " ")];
 
     const fallbackDefinition = directFallback ||
       `"${word}" is a key civic or policy concept. In community deliberation, it refers to terms or frameworks that shape public decision-making and collective outcome planning.`;

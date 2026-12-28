@@ -216,7 +216,7 @@ Deno.test("SUBTASK-VAL-AXIS4-SPAWNER: Simulating 15 clustered FALSE_DICHOTOMY fl
     });
   }
 
-  let dbPolls: any[] = [];
+  const dbPolls: any[] = [];
   const mockSupabase = {
     schema: () => ({
       from: (tbl: string) => ({

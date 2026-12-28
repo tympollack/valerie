@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { AuthProvider } from "@/components/auth/AuthProvider"
+import { ValerieTelemetryProvider } from "@/components/telemetry/ValerieTelemetryProvider"
 import { getCurrentUserContext } from "@/app/actions/auth"
 import { cn } from "@/lib/utils"
 import { siteConfig } from "@/config/site"
@@ -87,7 +88,9 @@ export default async function RootLayout({
     >
       <body>
         <ThemeProvider>
-          <AuthProvider initialUserContext={userContext}>{children}</AuthProvider>
+          <AuthProvider initialUserContext={userContext}>
+            <ValerieTelemetryProvider>{children}</ValerieTelemetryProvider>
+          </AuthProvider>
         </ThemeProvider>
       </body>
     </html>
