@@ -7,6 +7,7 @@ import {
   getClusterPacketAction,
   type ClusterPacketPayload,
 } from "@/app/actions/valeriePacketActions"
+import { isValerieMockMode, getMockActivePacket } from "@/lib/mock/valerieFixtures"
 import { Compass } from "lucide-react"
 
 export const dynamic = "force-dynamic"
@@ -43,6 +44,10 @@ export default async function Page() {
   let completedDistrictPollId: string | undefined = undefined
 
   try {
+    if (isValerieMockMode()) {
+      packet = getMockActivePacket()
+      activePoll = packet.anchor_poll
+    } else {
     const packetResult = await getClusterPacketAction({
       userId: userContext.userId,
     })
@@ -143,6 +148,7 @@ export default async function Page() {
           }
         }
       }
+    }
     }
   } catch {
     activePoll = null

@@ -3,6 +3,12 @@ import { getCurrentUserContext } from "@/app/actions/auth";
 import { Header } from "@/components/nav/Header";
 import { BivariatePollCard } from "@/components/valerie/BivariatePollCard";
 import type { RevealGateCommunityResults } from "@/components/valerie/RevealGate";
+import {
+  isValerieMockMode,
+  getMockPollById,
+  MOCK_BALLOT_RESPONSES,
+  MOCK_COMMUNITY_RESULTS,
+} from "@/lib/mock/valerieFixtures";
 import { Compass, AlertCircle } from "lucide-react";
 import Link from "next/link";
 
@@ -53,6 +59,15 @@ export default async function PollPage({
   let communityResults: RevealGateCommunityResults | null = null;
 
   try {
+    const mockPoll = isValerieMockMode() ? getMockPollById(id) : null;
+    if (mockPoll) {
+      activePoll = mockPoll;
+      const mockVote = MOCK_BALLOT_RESPONSES.find((r) => r.pollId === id);
+      if (mockVote) {
+        userVote = mockVote;
+        if (mockVote.isUnlocked) communityResults = MOCK_COMMUNITY_RESULTS;
+      }
+    } else {
     const supabase = await createClient();
     const { data: poll } = await supabase
       .schema("valerie")
@@ -159,6 +174,7 @@ export default async function PollPage({
           };
         }
       }
+    }
     }
   } catch {
     activePoll = null;

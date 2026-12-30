@@ -2,6 +2,7 @@ import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { compileDecreeDossierData } from "@/lib/services/decreeDossierService";
+import { isValerieMockMode, getMockDecreeById } from "@/lib/mock/valerieFixtures";
 import { DecreePublicView } from "@/components/decree/DecreePublicView";
 import { Header } from "@/components/nav/Header";
 import { getCurrentUserContext } from "@/app/actions/auth";
@@ -33,8 +34,9 @@ export default async function DecreePage({ params, searchParams }: DecreePagePro
   const { embed } = (await searchParams) ?? {};
   const isCompactEmbed = embed === "badge" || embed === "1";
 
-  const supabase = await createClient();
-  const dossier = await compileDecreeDossierData(supabase, id);
+  const dossier = isValerieMockMode()
+    ? getMockDecreeById(id)
+    : await compileDecreeDossierData(await createClient(), id);
 
   if (!dossier) {
     notFound();
