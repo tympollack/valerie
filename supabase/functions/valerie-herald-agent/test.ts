@@ -299,4 +299,11 @@ Deno.test("Anti-Flood Gate: discards culture-war wedge bait and passes material 
   );
   assertEquals(policyResult.is_wedge_bait, false);
   assert(policyResult.material_consequence_score >= 0.3);
+
+  const inflammatoryPolicyResult = await evaluateAntiFloodGate(
+    "Viral backlash after lawmakers slash disability benefits",
+    "Monthly payments will decrease for thousands of residents."
+  );
+  assertEquals(inflammatoryPolicyResult.is_wedge_bait, false);
+  assert(inflammatoryPolicyResult.material_consequence_score >= 0.3);
 });

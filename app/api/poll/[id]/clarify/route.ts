@@ -4,21 +4,25 @@
  * Work Item: TASK-VAL-CLARIFIER-BOT-API
  *
  * Answers voter questions about ballot text in concise plain language (strict NPOV),
- * backed by SHA-256 exact lookup and pgvector semantic matching (>= 0.96) in
- * valerie.content_cache scoped strictly to the requested pollId.
+ * backed by SHA-256 exact lookup and model-embedding pgvector semantic matching (>= 0.96)
+ * in valerie.content_cache scoped strictly to the requested pollId.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { formatVectorForPg, generateEmbedding } from "@/lib/ai/embedding";
+import { formatVectorForPg, generateEmbeddingWithMeta } from "@/lib/ai/embedding";
 import {
   CLARIFY_READING_LEVEL,
   CLARIFY_SIMILARITY_THRESHOLD,
   buildClarifyCacheKey,
   buildDeterministicNpovFallback,
   buildNpovClarifierSystemPrompt,
-  isCacheRowScopedToPoll,
+  buildSemanticOriginalText,
+  extractClarifyClientIp,
+  isClarifyRequestAllowed,
   isDirectiveVotingPrompt,
+  isSemanticCacheRowScopedToPoll,
+  isSuspiciousPromptInjection,
   type PollClarifyContext,
 } from "@/lib/valerie/pollClarifier";
 
@@ -54,7 +58,7 @@ async function persistClarifierCache(params: {
   originalText: string;
   language: string;
   answer: string;
-  embedding: number[];
+  embedding: number[] | null;
 }): Promise<void> {
   try {
     const supabase = await createClient();
@@ -68,7 +72,7 @@ async function persistClarifierCache(params: {
           target_language: params.language,
           target_reading_level: CLARIFY_READING_LEVEL,
           cached_translation: params.answer,
-          embedding: formatVectorForPg(params.embedding),
+          embedding: params.embedding ? formatVectorForPg(params.embedding) : null,
         },
         { onConflict: "original_text_hash,target_language,target_reading_level" }
       );
@@ -107,9 +111,19 @@ export async function POST(
       );
     }
 
+    // Per-IP rate limit prior to any DB or paid LLM/embedding calls
+    const clientIp = extractClarifyClientIp(req.headers);
+    if (!isClarifyRequestAllowed(clientIp)) {
+      return NextResponse.json(
+        { error: "Too many clarification requests. Please wait a minute and try again." },
+        { status: 429 }
+      );
+    }
+
     const rawLanguage = typeof body.language === "string" ? body.language : "en";
     const language = rawLanguage.trim().toLowerCase().slice(0, 10) || "en";
     const isDirective = isDirectiveVotingPrompt(question);
+    const isInjection = isSuspiciousPromptInjection(question);
 
     // Self-contained zero-network mock mode
     if (process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE === "true") {
@@ -134,21 +148,46 @@ export async function POST(
     const cacheKey = await buildClarifyCacheKey(cleanPollId, question, language);
     const supabase = await createClient();
 
-    // 1. Exact SHA-256 cache lookup in valerie.content_cache
-    const { data: exactHit, error: exactError } = await supabase
-      .schema("valerie")
-      .from("content_cache")
-      .select("cached_translation")
-      .eq("original_text_hash", cacheKey.hash)
-      .eq("target_language", language)
-      .eq("target_reading_level", CLARIFY_READING_LEVEL)
-      .maybeSingle();
+    // 1. Validate poll existence AND check exact SHA-256 cache in parallel
+    //    (prevents unauthenticated callers from triggering paid embeddings for nonexistent polls)
+    const [pollRes, exactRes] = await Promise.all([
+      supabase
+        .schema("valerie")
+        .from("polls")
+        .select(
+          "id, question_text, axis_category, scope_tier, detected_locales, source_urls, related_ecosystem_refs"
+        )
+        .eq("id", cleanPollId)
+        .maybeSingle(),
+      isInjection
+        ? Promise.resolve({ data: null, error: null })
+        : supabase
+            .schema("valerie")
+            .from("content_cache")
+            .select("cached_translation")
+            .eq("original_text_hash", cacheKey.hash)
+            .eq("target_language", language)
+            .eq("target_reading_level", CLARIFY_READING_LEVEL)
+            .maybeSingle(),
+    ]);
 
-    if (exactError) {
-      console.warn("[PollClarifier] Exact cache lookup error:", exactError.message);
-    } else if (exactHit?.cached_translation) {
+    if (pollRes.error) {
+      console.error("[PollClarifier] Failed to load poll:", pollRes.error.message);
+      return NextResponse.json(
+        { error: "Unable to load ballot context right now." },
+        { status: 500 }
+      );
+    }
+
+    if (!pollRes.data) {
+      return NextResponse.json({ error: "Poll not found." }, { status: 404 });
+    }
+
+    if (exactRes.error) {
+      console.warn("[PollClarifier] Exact cache lookup error:", exactRes.error.message);
+    } else if (exactRes.data?.cached_translation) {
       return NextResponse.json({
-        answer: exactHit.cached_translation,
+        answer: exactRes.data.cached_translation,
         source: "cache-exact",
         cached: true,
         isDirectiveRefusal: isDirective,
@@ -156,88 +195,72 @@ export async function POST(
       });
     }
 
-    // 2. Semantic embedding cache lookup (>= 0.96 cosine similarity, strictly same pollId)
-    const embedding = await generateEmbedding(cacheKey.normalizedQuestion);
-    const { data: semanticMatches, error: semanticError } = await supabase
-      .schema("valerie")
-      .rpc("match_semantic_cache", {
-        p_embedding: formatVectorForPg(embedding),
-        p_threshold: CLARIFY_SIMILARITY_THRESHOLD,
-        p_target_language: language,
-        p_target_reading_level: CLARIFY_READING_LEVEL,
-      });
-
-    if (semanticError) {
-      console.warn("[PollClarifier] Semantic cache lookup error:", semanticError.message);
-    } else if (Array.isArray(semanticMatches) && semanticMatches.length > 0) {
-      const candidates = (semanticMatches as SemanticMatchRow[]).filter(
-        (row) => row.id && row.cached_translation && row.similarity >= CLARIFY_SIMILARITY_THRESHOLD
-      );
-      if (candidates.length > 0) {
-        const { data: scopeRows, error: scopeError } = await supabase
+    // 2. Semantic embedding cache lookup ONLY when a real OpenAI model embedding is available
+    let modelEmbedding: number[] | null = null;
+    if (process.env.OPENAI_API_KEY && !isInjection) {
+      const embResult = await generateEmbeddingWithMeta(cacheKey.normalizedQuestion);
+      if (embResult.isModelEmbedding) {
+        modelEmbedding = embResult.embedding;
+        const { data: semanticMatches, error: semanticError } = await supabase
           .schema("valerie")
-          .from("content_cache")
-          .select("id, original_text")
-          .in(
-            "id",
-            candidates.map((row) => row.id)
-          );
+          .rpc("match_semantic_cache", {
+            p_embedding: formatVectorForPg(modelEmbedding),
+            p_threshold: CLARIFY_SIMILARITY_THRESHOLD,
+            p_target_language: language,
+            p_target_reading_level: CLARIFY_READING_LEVEL,
+          });
 
-        if (scopeError) {
-          console.warn("[PollClarifier] Semantic scope verification error:", scopeError.message);
-        } else if (Array.isArray(scopeRows)) {
-          const validIds = new Set(
-            (scopeRows as CacheScopeRow[])
-              .filter((row) => isCacheRowScopedToPoll(row.original_text, cleanPollId))
-              .map((row) => row.id)
+        if (semanticError) {
+          console.warn("[PollClarifier] Semantic cache lookup error:", semanticError.message);
+        } else if (Array.isArray(semanticMatches) && semanticMatches.length > 0) {
+          const candidates = (semanticMatches as SemanticMatchRow[]).filter(
+            (row) => row.id && row.cached_translation && row.similarity >= CLARIFY_SIMILARITY_THRESHOLD
           );
-          const bestMatch = candidates
-            .filter((row) => validIds.has(row.id))
-            .sort((a, b) => b.similarity - a.similarity)[0];
+          if (candidates.length > 0) {
+            const { data: scopeRows, error: scopeError } = await supabase
+              .schema("valerie")
+              .from("content_cache")
+              .select("id, original_text")
+              .in(
+                "id",
+                candidates.map((row) => row.id)
+              );
 
-          if (bestMatch) {
-            return NextResponse.json({
-              answer: bestMatch.cached_translation,
-              source: "cache-semantic",
-              cached: true,
-              similarity: bestMatch.similarity,
-              isDirectiveRefusal: isDirective,
-              pollId: cleanPollId,
-            });
+            if (scopeError) {
+              console.warn("[PollClarifier] Semantic scope verification error:", scopeError.message);
+            } else if (Array.isArray(scopeRows)) {
+              const validIds = new Set(
+                (scopeRows as CacheScopeRow[])
+                  .filter((row) => isSemanticCacheRowScopedToPoll(row.original_text, cleanPollId))
+                  .map((row) => row.id)
+              );
+              const bestMatch = candidates
+                .filter((row) => validIds.has(row.id))
+                .sort((a, b) => b.similarity - a.similarity)[0];
+
+              if (bestMatch) {
+                return NextResponse.json({
+                  answer: bestMatch.cached_translation,
+                  source: "cache-semantic",
+                  cached: true,
+                  similarity: bestMatch.similarity,
+                  isDirectiveRefusal: isDirective,
+                  pollId: cleanPollId,
+                });
+              }
+            }
           }
         }
       }
     }
 
-    // 3. Fetch poll ground truth
-    const { data: poll, error: pollError } = await supabase
-      .schema("valerie")
-      .from("polls")
-      .select(
-        "id, question_text, axis_category, scope_tier, detected_locales, source_urls, related_ecosystem_refs"
-      )
-      .eq("id", cleanPollId)
-      .maybeSingle();
-
-    if (pollError) {
-      console.error("[PollClarifier] Failed to load poll:", pollError.message);
-      return NextResponse.json(
-        { error: "Unable to load ballot context right now." },
-        { status: 500 }
-      );
-    }
-
-    if (!poll) {
-      return NextResponse.json({ error: "Poll not found." }, { status: 404 });
-    }
-
-    const pollContext = poll as PollClarifyContext;
+    const pollContext = pollRes.data as PollClarifyContext;
     const systemPrompt = buildNpovClarifierSystemPrompt(pollContext, isDirective);
 
     let answer: string | null = null;
     let source: "gemini" | "openai" | "fallback" = "fallback";
 
-    // 4a. Primary LLM: Gemini
+    // 3a. Primary LLM: Gemini (systemInstruction strictly isolated from untrusted user question)
     const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
     if (geminiKey) {
       try {
@@ -247,9 +270,13 @@ export async function POST(
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
+              systemInstruction: {
+                parts: [{ text: systemPrompt }],
+              },
               contents: [
                 {
-                  parts: [{ text: `${systemPrompt}\n\nVoter question: "${question}"` }],
+                  role: "user",
+                  parts: [{ text: question }],
                 },
               ],
               generationConfig: {
@@ -273,7 +300,7 @@ export async function POST(
       }
     }
 
-    // 4b. Secondary LLM: OpenAI
+    // 3b. Secondary LLM: OpenAI
     const openAIKey = process.env.OPENAI_API_KEY;
     if (!answer && openAIKey) {
       try {
@@ -307,20 +334,24 @@ export async function POST(
       }
     }
 
-    // 4c. Deterministic NPOV fallback
+    // 3c. Strictly grounded deterministic fallback
     if (!answer) {
       answer = buildDeterministicNpovFallback(pollContext, question, isDirective);
       source = "fallback";
     }
 
-    // 5. Asynchronously persist response to valerie.content_cache (non-blocking)
-    void persistClarifierCache({
-      hash: cacheKey.hash,
-      originalText: cacheKey.originalText,
-      language,
-      answer,
-      embedding,
-    });
+    // 4. Persist only real LLM answers from non-injection prompts; never store synthetic vectors
+    if (source !== "fallback" && !isInjection) {
+      void persistClarifierCache({
+        hash: cacheKey.hash,
+        originalText: modelEmbedding
+          ? buildSemanticOriginalText(cleanPollId, cacheKey.normalizedQuestion)
+          : cacheKey.originalText,
+        language,
+        answer,
+        embedding: modelEmbedding,
+      });
+    }
 
     return NextResponse.json({
       answer,

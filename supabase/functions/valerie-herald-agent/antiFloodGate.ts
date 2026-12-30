@@ -28,6 +28,7 @@ export interface AntiFloodAssessment {
 const MATERIAL_CONSEQUENCE_MARKERS = [
   "budget",
   "tax",
+  "taxpayers",
   "tariff",
   "zoning",
   "water",
@@ -37,10 +38,12 @@ const MATERIAL_CONSEQUENCE_MARKERS = [
   "utilities",
   "healthcare",
   "hospital",
+  "clinic",
   "housing",
   "rent",
   "wage",
   "salary",
+  "workers",
   "environment",
   "emissions",
   "osha",
@@ -49,11 +52,19 @@ const MATERIAL_CONSEQUENCE_MARKERS = [
   "nhtsa",
   "statute",
   "statutory",
+  "legislation",
+  "lawmakers",
+  "policy",
+  "agency",
+  "court",
+  "ruling",
   "municipal",
   "infrastructure",
   "bridge",
   "highway",
   "school funding",
+  "schools",
+  "police",
   "safety",
   "pipeline",
   "ordinance",
@@ -67,6 +78,41 @@ const MATERIAL_CONSEQUENCE_MARKERS = [
   "inflation",
   "property",
   "electricity",
+  "benefits",
+  "disability",
+  "medicaid",
+  "medicare",
+  "social security",
+  "payments",
+  "funding",
+  "pension",
+  "subsidy",
+  "rates",
+  "fees",
+  "grants",
+  "aid",
+  "consumers",
+  "residents",
+];
+
+const IMMATERIAL_DRAMA_MARKERS = [
+  "celebrity",
+  "actor",
+  "singer",
+  "influencer",
+  "gossip",
+  "meme",
+  "twitter",
+  "clapback",
+  "culture war",
+  "viral feud",
+  "roast",
+  "roasted",
+  "snub",
+  "meltdown",
+  "drama",
+  "woke",
+  "boycott",
 ];
 
 const WEDGE_BAIT_MARKERS = [
@@ -137,10 +183,19 @@ export function evaluateAntiFloodHeuristic(
   const combined = `${headline} ${summary}`.trim();
   const materialHits = countMarkerHits(combined, MATERIAL_CONSEQUENCE_MARKERS);
   const wedgeHits = countMarkerHits(combined, WEDGE_BAIT_MARKERS);
+  const immaterialHits = countMarkerHits(combined, IMMATERIAL_DRAMA_MARKERS);
 
-  const materialScore = clampUnit(
-    materialHits.length === 0 ? 0.12 : 0.25 + Math.min(0.75, materialHits.length * 0.2)
-  );
+  // Treat lack of keyword evidence as unknown (0.50), not low impact.
+  // Require positive evidence of purely immaterial drama before auto-discarding.
+  let materialScore: number;
+  if (materialHits.length > 0) {
+    materialScore = clampUnit(0.4 + Math.min(0.6, materialHits.length * 0.15));
+  } else if (immaterialHits.length >= 2) {
+    materialScore = 0.15;
+  } else {
+    materialScore = 0.5;
+  }
+
   const wedgeScore = clampUnit(
     wedgeHits.length === 0 ? 0.08 : 0.25 + Math.min(0.75, wedgeHits.length * 0.25)
   );

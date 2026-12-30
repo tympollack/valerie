@@ -42,6 +42,13 @@ describe("valerie-herald-agent Anti-Flood the Zone gate (TASK-VAL-HERALD-EDGE-AG
 
     expect(res.is_wedge_bait).toBe(false);
     expect(res.material_consequence_score).toBeGreaterThanOrEqual(0.3);
+
+    const disabilityStory = await evaluateAntiFloodGate(
+      "Viral backlash after lawmakers slash disability benefits",
+      "Monthly payments will decrease for thousands of residents."
+    );
+    expect(disabilityStory.is_wedge_bait).toBe(false);
+    expect(disabilityStory.material_consequence_score).toBeGreaterThanOrEqual(0.3);
   });
 
   it("uses OpenAI JSON scoring when openaiApiKey is supplied and clamps out-of-range scores", async () => {
