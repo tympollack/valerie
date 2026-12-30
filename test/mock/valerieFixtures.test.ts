@@ -209,6 +209,27 @@ describe("lib/mock/valerieFixtures (TASK-VAL-SANDBOX-SEED-MOCK)", () => {
     await waitFor(() => {
       expect(screen.getByTestId("packet-step-badge")).toHaveTextContent(/Step 2 of 3/i);
     });
+
+    fireEvent.click(screen.getByRole("button", { name: /Commit & Seal Bivariate Vote/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("packet-progress-banner")).toHaveTextContent(
+        /Up Next: Step 3 of 3/i
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("packet-step-badge")).toHaveTextContent(/Step 3 of 3/i);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Commit & Seal Bivariate Vote/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("chapter-end-card")).toBeInTheDocument();
+      const resultsLink = screen
+        .getByRole("button", { name: /Explore Community Results/i })
+        .closest("a");
+      expect(resultsLink?.getAttribute("href")).toBe("/poll/mock-poll-national-003");
+    });
     expect(castVoteSpy).not.toHaveBeenCalled();
   });
 });

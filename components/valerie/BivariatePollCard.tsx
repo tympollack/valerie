@@ -389,13 +389,18 @@ export function BivariatePollCard({
   )
 
   if (isPacketComplete) {
+    const isMockCompletion = isValerieMockMode() && Boolean(getMockPollById(currentPollId || pollId))
     return (
       <div className={cn("mx-auto w-full max-w-2xl", className)}>
         <ChapterEndCard
-          message="You have weighed in on all active measures in this district today. Your voice is sealed."
+          message={
+            isMockCompletion
+              ? "Sandbox packet complete. These demo votes are not saved to a live ledger — preview the unlocked fixture results below."
+              : "You have weighed in on all active measures in this district today. Your voice is sealed."
+          }
           totalCompleted={totalPacketPolls}
           pollId={currentPollId || pollId}
-          resultsHref="/my-ballots"
+          resultsHref={isMockCompletion ? "/poll/mock-poll-national-003" : "/my-ballots"}
         />
       </div>
     )
