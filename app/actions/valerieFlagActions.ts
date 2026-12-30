@@ -27,6 +27,7 @@ import {
 } from "@/lib/ai/embedding";
 import { resolveVoterLocale, type ResolvedVoterLocale } from "@/lib/geo/resolveVoterLocale";
 import { VALID_FLAG_REASONS } from "@/lib/valerie/flagConstants";
+import { emitVotaryMilestonesNonBlocking } from "@/lib/hub/achievements";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 
@@ -378,6 +379,13 @@ export async function flagPollWithCommitGate(payload: FlagPollPayload): Promise<
   } catch (err) {
     console.warn("[Project Valerie] Background consensus evaluation warning:", err);
   }
+
+  // 6b. Non-blocking SunShade Hub civic milestone sync (Premise Auditor)
+  emitVotaryMilestonesNonBlocking(user.id, {
+    source: "premise_flag",
+    poll_id: pollId,
+    flag_id: data?.id ?? null,
+  });
 
   // Revalidate cache for this poll
   revalidatePath(`/polls/${pollId}`);
