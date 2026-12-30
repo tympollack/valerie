@@ -1,0 +1,6 @@
+# Verified historical false positives: auth unit test fixtures and deno.lock integrity hash
+fd3140992facdcd9a204fb114fc80c94446319e8:test/auth/crossDomainCallback.test.tsx:generic-api-key:161
+aa134328bc4091903e09c95f524d0133c24c21c9:test/auth/crossDomainCallback.test.tsx:generic-api-key:161
+12181278a74cb65ca2507ce633e2814da695427c:lib/auth/ssoHandshake.test.ts:generic-api-key:70
+12181278a74cb65ca2507ce633e2814da695427c:lib/auth/ssoHandshake.test.ts:generic-api-key:75
+4f93713f915ec44ee40d0cbdd8d83d099d581677:deno.lock:generic-api-key:41
