@@ -1,6 +1,7 @@
-import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { RevealGate } from "./RevealGate";
+import * as localeActions from "@/app/actions/valerieLocaleActions";
 
 describe("RevealGate Component", () => {
   it("renders blind voting commitment banner before submission without revealing community data", () => {
@@ -137,5 +138,60 @@ describe("RevealGate Component", () => {
     expect(screen.getByTestId("revealgate-results-unavailable")).toBeInTheDocument();
     expect(screen.queryByText("78.4%")).not.toBeInTheDocument();
     expect(screen.queryByText(/401 validated responses/i)).not.toBeInTheDocument();
+  });
+
+  it("propagates live-loaded locale records to UnifyingConsensusCard on challenge-only reveals", async () => {
+    const spy = vi.spyOn(localeActions, "fetchPollResultsByLocale").mockResolvedValueOnce({
+      success: true,
+      granularity: "STATE",
+      fallbackApplied: false,
+      data: [
+        {
+          locale_bucket: "US-OH",
+          participant_count: 35,
+          vote_count: 30,
+          flag_count: 5,
+          mean_likert: 1.2,
+          mean_confidence: 80,
+          weighted_salience: 1.3,
+          is_inside_blast_radius: true,
+          shockwave_24h_likert: 1.4,
+          settled_likert: 1.1,
+        },
+        {
+          locale_bucket: "US-PA",
+          participant_count: 25,
+          vote_count: 22,
+          flag_count: 3,
+          mean_likert: 0.9,
+          mean_confidence: 72,
+          weighted_salience: 1.0,
+          is_inside_blast_radius: false,
+          shockwave_24h_likert: 1.0,
+          settled_likert: 0.8,
+        },
+      ],
+    });
+
+    const pastDate = new Date(Date.now() - 3600 * 1000).toISOString();
+    render(
+      <RevealGate
+        isSubmitted={true}
+        lockedUntil={pastDate}
+        pollId="poll-challenge-only"
+        isPremiseChallenge={true}
+        flagReason="FALSE_DICHOTOMY"
+        communityResults={null}
+      />
+    );
+
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith("poll-challenge-only", "NATIONAL");
+      expect(screen.getByTestId("unifying-consensus-card")).toHaveTextContent(
+        "2/2 cohorts lean support"
+      );
+    });
+
+    spy.mockRestore();
   });
 });

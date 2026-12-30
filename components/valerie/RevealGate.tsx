@@ -183,6 +183,9 @@ export function RevealGate({
   const [isMounted, setIsMounted] = useState(false);
   const [now, setNow] = useState<number>(Date.now());
   const [manualUnlockSimulation, setManualUnlockSimulation] = useState(false);
+  const [liveLocaleRecords, setLiveLocaleRecords] = useState<LocaleSentimentRecord[] | undefined>(
+    undefined
+  );
 
   // Simulation is strictly gated to test environments or explicit prop
   const isSimulationAllowed =
@@ -651,7 +654,7 @@ export function RevealGate({
             {/* ── Unifying Consensus Card ("Where We Agree" >= 70%) ──── */}
             <UnifyingConsensusCard
               communityResults={communityResults}
-              localeRecords={initialLocaleResults}
+              localeRecords={liveLocaleRecords ?? initialLocaleResults}
             />
 
             {/* ── Multi-Scale Locale Sentiment Rollup & Blast-Radius Divergence ── */}
@@ -660,6 +663,7 @@ export function RevealGate({
               initialGranularity={initialGranularity}
               initialRecords={initialLocaleResults}
               relatedEcosystemRefs={relatedEcosystemRefs}
+              onRecordsLoaded={(recs) => setLiveLocaleRecords(recs)}
             />
 
             {/* Footer Insights Note */}

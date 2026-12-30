@@ -6,6 +6,25 @@ import {
 } from "@/components/valerie/UnifyingConsensusCard";
 import type { LocaleSentimentRecord } from "@/app/actions/valerieLocaleActions";
 
+function makeLocale(
+  bucket: string,
+  participantCount: number,
+  meanLikert: number
+): LocaleSentimentRecord {
+  return {
+    locale_bucket: bucket,
+    participant_count: participantCount,
+    vote_count: participantCount,
+    flag_count: 0,
+    mean_likert: meanLikert,
+    mean_confidence: 75,
+    weighted_salience: meanLikert,
+    is_inside_blast_radius: false,
+    shockwave_24h_likert: meanLikert,
+    settled_likert: meanLikert,
+  };
+}
+
 describe("UnifyingConsensusCard (TASK-VAL-LOCALE-HEATMAP-UI)", () => {
   it("returns null when no real data is supplied or agreement is below 70%", () => {
     expect(computeCrossClusterAgreement(null, [])).toBeNull();
@@ -32,7 +51,55 @@ describe("UnifyingConsensusCard (TASK-VAL-LOCALE-HEATMAP-UI)", () => {
     expect(splitContainer.firstChild).toBeNull();
   });
 
-  it("renders high-contrast 'Where We Agree' card when cross-cluster support >= 70%", () => {
+  it("uses unrounded percentage for the 70% threshold (142/203 = 69.9507% is excluded, 140/200 = 70% renders)", () => {
+    const justBelow = computeCrossClusterAgreement({
+      totalVotes: 203,
+      meanLikert: 0.6,
+      meanConfidence: 70,
+      weightedSalience: 0.6,
+      distribution: [
+        { likertScore: -2, voteCount: 61, avgConfidence: 70, pctOfTotal: 30.05 },
+        { likertScore: 2, voteCount: 142, avgConfidence: 70, pctOfTotal: 69.95 },
+      ],
+    });
+    expect(justBelow).not.toBeNull();
+    expect(justBelow!.rawAgreementPct).toBeLessThan(70);
+    expect(justBelow!.agreementPct).toBe(70);
+
+    const { container: belowContainer } = render(
+      <UnifyingConsensusCard
+        communityResults={{
+          totalVotes: 203,
+          meanLikert: 0.6,
+          meanConfidence: 70,
+          weightedSalience: 0.6,
+          distribution: [
+            { likertScore: -2, voteCount: 61, avgConfidence: 70, pctOfTotal: 30.05 },
+            { likertScore: 2, voteCount: 142, avgConfidence: 70, pctOfTotal: 69.95 },
+          ],
+        }}
+      />
+    );
+    expect(belowContainer.firstChild).toBeNull();
+
+    render(
+      <UnifyingConsensusCard
+        communityResults={{
+          totalVotes: 200,
+          meanLikert: 0.6,
+          meanConfidence: 70,
+          weightedSalience: 0.6,
+          distribution: [
+            { likertScore: -2, voteCount: 60, avgConfidence: 70, pctOfTotal: 30 },
+            { likertScore: 2, voteCount: 140, avgConfidence: 70, pctOfTotal: 70 },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByTestId("unifying-consensus-card")).toHaveTextContent("70% poll-wide support");
+  });
+
+  it("labels pooled-only tallies as poll-wide support, never as cross-cluster agreement", () => {
     render(
       <UnifyingConsensusCard
         communityResults={{
@@ -51,41 +118,48 @@ describe("UnifyingConsensusCard (TASK-VAL-LOCALE-HEATMAP-UI)", () => {
     );
 
     const card = screen.getByTestId("unifying-consensus-card");
-    expect(card).toBeInTheDocument();
     expect(card).toHaveTextContent("Where We Agree");
-    expect(card).toHaveTextContent("80% shared support");
-    expect(card).toHaveTextContent("20%");
+    expect(card).toHaveTextContent("Recorded Poll-Wide Support");
+    expect(card).toHaveTextContent("80% poll-wide support");
+    expect(card).not.toHaveTextContent("Cross-Cluster Locale Alignment");
   });
 
-  it("computes cross-cluster opposition from localeRecords when communityResults is absent", () => {
-    const records: LocaleSentimentRecord[] = [
-      {
-        locale_bucket: "US-OH",
-        participant_count: 60,
-        vote_count: 55,
-        flag_count: 5,
-        mean_likert: -1.1,
-        mean_confidence: 80,
-        weighted_salience: -1.2,
-        is_inside_blast_radius: true,
-        shockwave_24h_likert: -1.3,
-        settled_likert: -1.0,
-      },
-      {
-        locale_bucket: "US-PA",
-        participant_count: 40,
-        vote_count: 38,
-        flag_count: 2,
-        mean_likert: -0.6,
-        mean_confidence: 70,
-        weighted_salience: -0.7,
-        is_inside_blast_radius: false,
-        shockwave_24h_likert: -0.8,
-        settled_likert: -0.5,
-      },
-    ];
+  it("hides card when two locales split opposite ways even if pooled votes hit 80%", () => {
+    const { container } = render(
+      <UnifyingConsensusCard
+        communityResults={{
+          totalVotes: 100,
+          meanLikert: 1.0,
+          meanConfidence: 80,
+          weightedSalience: 1.0,
+          distribution: [
+            { likertScore: -2, voteCount: 20, avgConfidence: 80, pctOfTotal: 20 },
+            { likertScore: 2, voteCount: 80, avgConfidence: 80, pctOfTotal: 80 },
+          ],
+        }}
+        localeRecords={[
+          makeLocale("US-OH", 80, 1.5),
+          makeLocale("US-TX", 20, -1.5),
+        ]}
+      />
+    );
 
-    render(<UnifyingConsensusCard localeRecords={records} />);
-    expect(screen.getByTestId("unifying-consensus-card")).toHaveTextContent("100% shared opposition");
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("renders Cross-Cluster Locale Alignment when >= 2 aligned K-anonymous locales meet >= 70%", () => {
+    render(
+      <UnifyingConsensusCard
+        localeRecords={[
+          makeLocale("US-OH", 60, -1.1),
+          makeLocale("US-PA", 40, -0.6),
+        ]}
+      />
+    );
+
+    const card = screen.getByTestId("unifying-consensus-card");
+    expect(card).toHaveTextContent("Cross-Cluster Locale Alignment");
+    expect(card).toHaveTextContent("2/2 cohorts lean opposition");
+    expect(card).toHaveTextContent("2 of 2 geographic cohorts lean toward opposition");
   });
 });
