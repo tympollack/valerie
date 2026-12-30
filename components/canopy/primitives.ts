@@ -1,4 +1,2 @@
-export { BottomSheet } from "../../node_modules/@digitalcanopy/ui/src/components/BottomSheet"
-export { DataTable } from "../../node_modules/@digitalcanopy/ui/src/components/DataTable"
-export type { ColumnDef } from "../../node_modules/@digitalcanopy/ui/src/components/DataTable"
-export { Popover } from "../../node_modules/@digitalcanopy/ui/src/components/Popover"
+export { BottomSheet, DataTable, Popover } from "@digitalcanopy/ui/web"
+export type { ColumnDef } from "@digitalcanopy/ui/web"

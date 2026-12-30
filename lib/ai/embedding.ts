@@ -82,13 +82,19 @@ export function parseVectorSafely(raw: unknown): number[] | null {
   return null;
 }
 
+export interface EmbeddingGenerationResult {
+  embedding: number[];
+  isModelEmbedding: boolean;
+}
+
 /**
- * Generates a 1536-D embedding using text-embedding-3-small or fallback.
+ * Generates a 1536-D embedding using text-embedding-3-small or deterministic fallback,
+ * exposing whether the vector came from the real model.
  */
-export async function generateEmbedding(
+export async function generateEmbeddingWithMeta(
   text: string,
   openaiApiKey?: string
-): Promise<number[]> {
+): Promise<EmbeddingGenerationResult> {
   const key = openaiApiKey || process.env.OPENAI_API_KEY;
   if (key) {
     try {
@@ -108,7 +114,7 @@ export async function generateEmbedding(
         const json = await resp.json();
         const data = json.data?.[0]?.embedding;
         if (Array.isArray(data) && data.length === VECTOR_DIM) {
-          return data;
+          return { embedding: data, isModelEmbedding: true };
         }
       }
     } catch {
@@ -116,5 +122,16 @@ export async function generateEmbedding(
     }
   }
 
-  return generateDeterministicEmbedding(text);
+  return { embedding: generateDeterministicEmbedding(text), isModelEmbedding: false };
+}
+
+/**
+ * Generates a 1536-D embedding using text-embedding-3-small or fallback.
+ */
+export async function generateEmbedding(
+  text: string,
+  openaiApiKey?: string
+): Promise<number[]> {
+  const result = await generateEmbeddingWithMeta(text, openaiApiKey);
+  return result.embedding;
 }

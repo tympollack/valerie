@@ -3,6 +3,17 @@ import { getCurrentUserContext } from "@/app/actions/auth";
 import { Header } from "@/components/nav/Header";
 import { BivariatePollCard } from "@/components/valerie/BivariatePollCard";
 import type { RevealGateCommunityResults } from "@/components/valerie/RevealGate";
+import type {
+  LocaleGranularity,
+  LocaleSentimentRecord,
+} from "@/app/actions/valerieLocaleActions";
+import {
+  isValerieMockMode,
+  getMockPollById,
+  getMockBallotForPoll,
+  MOCK_COMMUNITY_RESULTS,
+  MOCK_LOCALE_ROLLUPS,
+} from "@/lib/mock/valerieFixtures";
 import { Compass, AlertCircle } from "lucide-react";
 import Link from "next/link";
 
@@ -51,8 +62,23 @@ export default async function PollPage({
     lockedUntil?: string | null;
   } | null = null;
   let communityResults: RevealGateCommunityResults | null = null;
+  let initialLocaleResults: LocaleSentimentRecord[] | undefined = undefined;
+  let initialGranularity: LocaleGranularity | undefined = undefined;
 
   try {
+    const mockPoll = isValerieMockMode() ? getMockPollById(id) : null;
+    if (mockPoll) {
+      activePoll = mockPoll;
+      const mockVote = getMockBallotForPoll(id);
+      if (mockVote) {
+        userVote = mockVote;
+        if (mockVote.isUnlocked) {
+          communityResults = MOCK_COMMUNITY_RESULTS;
+          initialLocaleResults = MOCK_LOCALE_ROLLUPS[mockPoll.scope_tier];
+          initialGranularity = mockPoll.scope_tier;
+        }
+      }
+    } else {
     const supabase = await createClient();
     const { data: poll } = await supabase
       .schema("valerie")
@@ -160,6 +186,7 @@ export default async function PollPage({
         }
       }
     }
+    }
   } catch {
     activePoll = null;
   }
@@ -197,6 +224,8 @@ export default async function PollPage({
               initialVote={userVote}
               initialChallenge={userChallenge}
               communityResults={communityResults}
+              initialLocaleResults={initialLocaleResults}
+              initialGranularity={initialGranularity}
               userContext={userContext}
             />
           ) : (

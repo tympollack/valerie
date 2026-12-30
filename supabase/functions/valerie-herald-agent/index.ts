@@ -33,6 +33,7 @@ import {
   generateDeterministicEmbedding,
   formatVectorForPg,
 } from "./prewarmAndLink.ts";
+import { evaluateAntiFloodGate } from "./antiFloodGate.ts";
 
 const CORS_HEADERS: HeadersInit = {
   "Access-Control-Allow-Origin": "*",
@@ -70,8 +71,17 @@ export interface DecomposedAxis {
 export interface HeraldIngestResult {
   ingest_id: string;
   headline: string;
-  status: "auto_published" | "merged_duplicate" | "cynic_rejected" | "skipped_low_controversy" | "failed" | "already_claimed";
+  status:
+    | "auto_published"
+    | "merged_duplicate"
+    | "cynic_rejected"
+    | "skipped_low_controversy"
+    | "filtered_wedge_bait"
+    | "failed"
+    | "already_claimed";
   controversy_dispersion: number;
+  material_consequence_score?: number;
+  wedge_bait_score?: number;
   duplicate_of_id?: string;
   published_poll_ids?: string[];
   decomposed_axes?: DecomposedAxis[];
@@ -594,6 +604,61 @@ export async function processHeraldIngest(
     };
   }
 
+  // 1b. Anti-"Flood the Zone" Gate (discard outrage/wedge bait with low material consequence)
+  const antiFlood = await evaluateAntiFloodGate(
+    cluster.headline,
+    cluster.summary,
+    options?.openaiApiKey
+  );
+  if (antiFlood.is_wedge_bait) {
+    if (supabase && options?.existingIngestId && !options?.dryRun) {
+      const { data: rejectedRows, error: filterErr } = await supabase
+        .schema("valerie")
+        .from("news_ingest_queue")
+        .update({
+          status: "filtered_wedge_bait",
+          metadata: {
+            reason: antiFlood.reason,
+            material_consequence_score: antiFlood.material_consequence_score,
+            wedge_bait_score: antiFlood.wedge_bait_score,
+            evaluated_at: new Date().toISOString(),
+          },
+        })
+        .eq("id", ingestId)
+        .eq("status", "pending")
+        .select("id");
+      if (filterErr) {
+        console.warn("[valerie-herald-agent] Failed to mark filtered_wedge_bait:", filterErr.message);
+        return {
+          ingest_id: ingestId,
+          headline: cluster.headline,
+          status: "already_claimed",
+          controversy_dispersion: cluster.controversy_dispersion,
+          reason: `Queue record ${ingestId} could not be rejected from pending: ${filterErr.message}`,
+        };
+      }
+      if (!rejectedRows || rejectedRows.length === 0) {
+        return {
+          ingest_id: ingestId,
+          headline: cluster.headline,
+          status: "already_claimed",
+          controversy_dispersion: cluster.controversy_dispersion,
+          reason: `Queue record ${ingestId} was already claimed by another worker or is no longer pending.`,
+        };
+      }
+    }
+
+    return {
+      ingest_id: ingestId,
+      headline: cluster.headline,
+      status: "filtered_wedge_bait",
+      controversy_dispersion: cluster.controversy_dispersion,
+      material_consequence_score: antiFlood.material_consequence_score,
+      wedge_bait_score: antiFlood.wedge_bait_score,
+      reason: antiFlood.reason,
+    };
+  }
+
   // 2. Generate Event Embedding
   const coreEventText = `${cluster.headline} ${cluster.summary}`;
   const eventEmbedding = await getEventEmbedding(coreEventText, options?.openaiApiKey);
@@ -779,6 +844,7 @@ export async function processHeraldIngest(
             source_ingest_id: ingestId,
             source_urls: sourceUrls,
             axis_category: axis.category,
+            material_consequence_score: antiFlood.material_consequence_score,
             related_ecosystem_refs,
           });
 
@@ -840,6 +906,8 @@ export async function processHeraldIngest(
     headline: cluster.headline,
     status: "auto_published",
     controversy_dispersion: cluster.controversy_dispersion,
+    material_consequence_score: antiFlood.material_consequence_score,
+    wedge_bait_score: antiFlood.wedge_bait_score,
     published_poll_ids: publishedPollIds,
     decomposed_axes: pipeline.axes,
   };

@@ -11,6 +11,11 @@ import {
   type LocaleGranularity,
   type LocaleSentimentRecord,
 } from "@/app/actions/valerieLocaleActions";
+import {
+  isValerieMockMode,
+  getMockPollById,
+  MOCK_LOCALE_ROLLUPS,
+} from "@/lib/mock/valerieFixtures";
 import { cn } from "@/lib/utils";
 
 export interface EcosystemRef {
@@ -25,6 +30,7 @@ export interface LocaleSentimentExplorerProps {
   initialGranularity?: LocaleGranularity;
   initialRecords?: LocaleSentimentRecord[];
   relatedEcosystemRefs?: Record<string, unknown> | null;
+  onRecordsLoaded?: (records: LocaleSentimentRecord[], granularity: LocaleGranularity) => void;
   className?: string;
 }
 
@@ -65,6 +71,7 @@ export function LocaleSentimentExplorer({
   initialGranularity = "NATIONAL",
   initialRecords = [],
   relatedEcosystemRefs,
+  onRecordsLoaded,
   className,
 }: LocaleSentimentExplorerProps) {
   const [granularity, setGranularity] = useState<LocaleGranularity>(initialGranularity);
@@ -81,11 +88,18 @@ export function LocaleSentimentExplorer({
     setFallbackMessage(null);
 
     if (pollId && initialRecords.length === 0) {
+      if (isValerieMockMode() && getMockPollById(pollId)) {
+        const nextRecords = MOCK_LOCALE_ROLLUPS[granularity] ?? [];
+        setRecords(nextRecords);
+        onRecordsLoaded?.(nextRecords, granularity);
+        return;
+      }
       startTransition(async () => {
         const result = await fetchPollResultsByLocale(pollId, granularity);
         if (activeRequestRef.current !== requestId) return; // Discard stale response
         if (result.success) {
           setRecords(result.data);
+          onRecordsLoaded?.(result.data, result.granularity);
           if (result.fallbackApplied && result.fallbackReason) {
             setFallbackMessage(result.fallbackReason);
             setGranularity(result.granularity);
@@ -137,12 +151,20 @@ export function LocaleSentimentExplorer({
 
     if (!pollId) return;
 
+    if (isValerieMockMode() && getMockPollById(pollId)) {
+      const nextRecords = MOCK_LOCALE_ROLLUPS[newGranularity] ?? [];
+      setRecords(nextRecords);
+      onRecordsLoaded?.(nextRecords, newGranularity);
+      return;
+    }
+
     const requestId = ++activeRequestRef.current;
     startTransition(async () => {
       const result = await fetchPollResultsByLocale(pollId, newGranularity);
       if (activeRequestRef.current !== requestId) return; // Discard stale response
       if (result.success) {
         setRecords(result.data);
+        onRecordsLoaded?.(result.data, result.granularity);
         if (result.fallbackApplied && result.fallbackReason) {
           setFallbackMessage(result.fallbackReason);
           setGranularity(result.granularity);

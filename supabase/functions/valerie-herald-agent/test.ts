@@ -30,6 +30,7 @@ import {
   prewarmAndLink,
   formatVectorForPg,
 } from "./prewarmAndLink.ts";
+import { evaluateAntiFloodGate } from "./antiFloodGate.ts";
 import {
   spawnAxisFour,
   extractTopCentroidComments,
@@ -281,4 +282,85 @@ Deno.test("SUBTASK-VAL-AXIS4-SPAWNER: Simulating 15 clustered FALSE_DICHOTOMY fl
   assertEquals(secondSpawn.spawned, false, "Must NOT spawn duplicate Axis-4 poll");
   assertEquals(secondSpawn.reason, "AXIS_4_ALREADY_EXISTS");
   assertEquals(dbPolls.length, 1, "Database must still contain exactly 1 Axis-4 poll");
+});
+
+Deno.test("Anti-Flood Gate: discards culture-war wedge bait and passes material civic policy", async () => {
+  const baitResult = await evaluateAntiFloodGate(
+    "Celebrity Slams Woke Boycott in Viral Feud Outrage Meltdown",
+    "Social media drama and clapback scandal dominate culture war gossip."
+  );
+  assertEquals(baitResult.is_wedge_bait, true);
+  assert(baitResult.wedge_bait_score > 0.7);
+  assert(baitResult.material_consequence_score < 0.3);
+
+  const policyResult = await evaluateAntiFloodGate(
+    "City Council Proposes Municipal Water Utility Budget & Zoning Ordinance",
+    "The statutory bill adjusts property tax allocations and infrastructure safety permits."
+  );
+  assertEquals(policyResult.is_wedge_bait, false);
+  assert(policyResult.material_consequence_score >= 0.3);
+
+  const inflammatoryPolicyResult = await evaluateAntiFloodGate(
+    "Viral backlash after lawmakers slash disability benefits",
+    "Monthly payments will decrease for thousands of residents."
+  );
+  assertEquals(inflammatoryPolicyResult.is_wedge_bait, false);
+  assert(inflammatoryPolicyResult.material_consequence_score >= 0.3);
+});
+
+Deno.test("Anti-Flood Gate: returns already_claimed instead of overwriting non-pending queue rows", async () => {
+  const rowStatusById = new Map<string, string>([["ingest-already-published", "auto_published"]]);
+  const appliedFilters: Record<string, string> = {};
+
+  const mockSupabase = {
+    schema: () => ({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: () => Promise.resolve({ data: null, error: null }),
+          }),
+        }),
+        update: (payload: Record<string, unknown>) => {
+          const builder = {
+            eq: (col: string, val: string) => {
+              appliedFilters[col] = val;
+              return builder;
+            },
+            select: () => {
+              const targetId = appliedFilters.id;
+              const requiredStatus = appliedFilters.status;
+              if (rowStatusById.get(targetId) === requiredStatus) {
+                rowStatusById.set(targetId, String(payload.status));
+                return Promise.resolve({ data: [{ id: targetId }], error: null });
+              }
+              return Promise.resolve({ data: [], error: null });
+            },
+          };
+          return builder;
+        },
+      }),
+    }),
+  };
+
+  const result = await processHeraldIngest(
+    {
+      headline: "Celebrity Slams Woke Boycott in Viral Feud Outrage Meltdown",
+      summary: "Social media drama and clapback scandal dominate culture war gossip.",
+      sources: [
+        { title: "A", source: "Left", url: "https://example.com/a", sentiment_score: -0.8 },
+        { title: "B", source: "Right", url: "https://example.com/b", sentiment_score: 0.8 },
+      ],
+      controversy_dispersion: 0.8,
+      detected_locales: ["US"],
+      scope_tier: "NATIONAL",
+    },
+    {
+      supabase: mockSupabase,
+      existingIngestId: "ingest-already-published",
+    }
+  );
+
+  assertEquals(result.status, "already_claimed");
+  assertEquals(rowStatusById.get("ingest-already-published"), "auto_published");
+  assertEquals(appliedFilters.status, "pending");
 });

@@ -318,7 +318,7 @@ export function SettingsView({ userContext }: SettingsViewProps) {
                 : "Action Needed"}
             </span>
             <span className="hidden font-mono text-[10px] text-slate-400 uppercase sm:block">
-              Tier: {userContext.verificationTier}
+              {userContext.isHumanVerified ? "Confirmed on Hub" : "Setup Needed"}
             </span>
           </div>
 
@@ -408,7 +408,7 @@ export function SettingsView({ userContext }: SettingsViewProps) {
                 Identity Verification Portal
               </p>
               <p className="mt-0.5 text-[11px] text-slate-400">
-                Single-human proof and verification tiers
+                Confirm your identity and voter eligibility
               </p>
             </div>
             <ExternalLink className="ml-2 h-4 w-4 shrink-0 text-slate-500" />
