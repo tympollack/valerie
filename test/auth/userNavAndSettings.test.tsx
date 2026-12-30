@@ -169,7 +169,9 @@ describe("UserNav Component", () => {
     // Verify popover menu items
     expect(screen.getByText(/Identity Confirmed/i)).toBeInTheDocument()
     expect(screen.getByText(/Voting Rights Active/i)).toBeInTheDocument()
+    expect(screen.getByText(/Civic Profile & Stats/i)).toBeInTheDocument()
     expect(screen.getByText(/Account & Settings/i)).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /Civic Profile & Stats/i })).toHaveAttribute("href", "/profile")
 
     // Click Sign Out
     const signOutBtn = screen.getByRole("button", { name: /Sign Out/i })
