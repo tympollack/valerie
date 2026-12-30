@@ -16,6 +16,27 @@
 import { latLngToCell } from "h3-js";
 import { headers } from "next/headers";
 
+export const K_ANONYMITY_MIN_PARTICIPANTS = 10;
+
+export interface KAnonymousBucketLike {
+  participant_count?: number;
+  count?: number;
+}
+
+/**
+ * Enforces K-anonymity privacy rules by omitting geographic buckets with
+ * fewer than minK verified participants (default: 10).
+ */
+export function filterKAnonymousBuckets<T extends KAnonymousBucketLike>(
+  buckets: readonly T[],
+  minK: number = K_ANONYMITY_MIN_PARTICIPANTS
+): T[] {
+  return buckets.filter((bucket) => {
+    const count = bucket.participant_count ?? bucket.count ?? 0;
+    return Number.isFinite(count) && count >= minK;
+  });
+}
+
 export interface ResolvedVoterLocale {
   country_iso: string | null;
   admin1_code: string | null;
