@@ -24,6 +24,7 @@ export interface MockBallotResponseFixture {
   confidenceScore: number;
   archetype: string;
   lockedUntil: string;
+  lockOffsetHours: number;
   comment: string;
   isUnlocked: boolean;
 }
@@ -137,6 +138,7 @@ export const MOCK_BALLOT_RESPONSES: MockBallotResponseFixture[] = [
     confidenceScore: 85,
     archetype: "Bedrock Conviction",
     lockedUntil: "2026-12-31T06:00:00.000Z",
+    lockOffsetHours: 18,
     comment: "Foot traffic safety and emergency access lanes should be tested for one season.",
     isUnlocked: false,
   },
@@ -146,6 +148,7 @@ export const MOCK_BALLOT_RESPONSES: MockBallotResponseFixture[] = [
     confidenceScore: 72,
     archetype: "Grounded Support",
     lockedUntil: "2026-12-29T10:00:00.000Z",
+    lockOffsetHours: -2,
     comment: "Preventing bridge backlogs reduces long-term repair costs for local taxpayers.",
     isUnlocked: true,
   },
@@ -323,7 +326,7 @@ export const MOCK_SOVEREIGN_DECREE: SovereignDecreeDossierInput = {
   },
   gisProofs: [],
   photos: [],
-  verificationUrl: "https://valerie-stag.sunshade.icu/decree/mock-decree-001",
+  verificationUrl: "/decree/mock-decree-001",
 };
 
 export function getMockActivePacket(): ClusterPacketPayload {
@@ -345,6 +348,28 @@ export function getMockPollById(id: string): MockPollFixture | null {
   return MOCK_POLLS.find((poll) => poll.id === id) ?? null;
 }
 
-export function getMockDecreeById(id: string): SovereignDecreeDossierInput | null {
-  return id === MOCK_SOVEREIGN_DECREE.decreeId ? MOCK_SOVEREIGN_DECREE : null;
+export function getMockBallotForPoll(
+  pollId: string,
+  nowMs: number = Date.now()
+): MockBallotResponseFixture | null {
+  const fixture = MOCK_BALLOT_RESPONSES.find((r) => r.pollId === pollId);
+  if (!fixture) return null;
+  const lockedUntilMs = nowMs + fixture.lockOffsetHours * 3600_000;
+  return {
+    ...fixture,
+    lockedUntil: new Date(lockedUntilMs).toISOString(),
+    isUnlocked: lockedUntilMs <= nowMs,
+  };
+}
+
+export function getMockDecreeById(
+  id: string,
+  origin?: string
+): SovereignDecreeDossierInput | null {
+  if (id !== MOCK_SOVEREIGN_DECREE.decreeId) return null;
+  if (!origin) return MOCK_SOVEREIGN_DECREE;
+  return {
+    ...MOCK_SOVEREIGN_DECREE,
+    verificationUrl: `${origin.replace(/\/+$/, "")}/decree/${MOCK_SOVEREIGN_DECREE.decreeId}`,
+  };
 }

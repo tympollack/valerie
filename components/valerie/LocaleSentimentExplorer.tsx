@@ -11,6 +11,11 @@ import {
   type LocaleGranularity,
   type LocaleSentimentRecord,
 } from "@/app/actions/valerieLocaleActions";
+import {
+  isValerieMockMode,
+  getMockPollById,
+  MOCK_LOCALE_ROLLUPS,
+} from "@/lib/mock/valerieFixtures";
 import { cn } from "@/lib/utils";
 
 export interface EcosystemRef {
@@ -81,6 +86,10 @@ export function LocaleSentimentExplorer({
     setFallbackMessage(null);
 
     if (pollId && initialRecords.length === 0) {
+      if (isValerieMockMode() && getMockPollById(pollId)) {
+        setRecords(MOCK_LOCALE_ROLLUPS[granularity] ?? []);
+        return;
+      }
       startTransition(async () => {
         const result = await fetchPollResultsByLocale(pollId, granularity);
         if (activeRequestRef.current !== requestId) return; // Discard stale response
@@ -136,6 +145,11 @@ export function LocaleSentimentExplorer({
     setFallbackMessage(null);
 
     if (!pollId) return;
+
+    if (isValerieMockMode() && getMockPollById(pollId)) {
+      setRecords(MOCK_LOCALE_ROLLUPS[newGranularity] ?? []);
+      return;
+    }
 
     const requestId = ++activeRequestRef.current;
     startTransition(async () => {

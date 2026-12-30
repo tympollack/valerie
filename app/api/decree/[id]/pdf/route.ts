@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { compileDecreeDossierData } from "@/lib/services/decreeDossierService";
 import { generateDecreePdf } from "@/lib/services/decreePdfGenerator";
+import { isValerieMockMode, getMockDecreeById } from "@/lib/mock/valerieFixtures";
 
 export const dynamic = "force-dynamic";
 
@@ -21,8 +22,9 @@ export async function GET(
       return NextResponse.json({ error: "Decree ID parameter is required" }, { status: 400 });
     }
 
-    const supabase = await createClient();
-    const dossierData = await compileDecreeDossierData(supabase, id);
+    const mockDossier = isValerieMockMode() ? getMockDecreeById(id) : null;
+    const dossierData =
+      mockDossier ?? (await compileDecreeDossierData(await createClient(), id));
 
     if (!dossierData) {
       return NextResponse.json({ error: `Decree '${id}' not found` }, { status: 404 });
@@ -35,7 +37,7 @@ export async function GET(
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename="sovereign-decree-${id}.pdf"`,
-        "Cache-Control": "public, max-age=3600, s-maxage=86400",
+        "Cache-Control": mockDossier ? "no-store" : "public, max-age=3600, s-maxage=86400",
         "X-Tamper-Evidence-Merkle-Root": dossierData.merkleRootHash,
       },
     });
