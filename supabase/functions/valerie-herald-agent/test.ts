@@ -30,6 +30,7 @@ import {
   prewarmAndLink,
   formatVectorForPg,
 } from "./prewarmAndLink.ts";
+import { evaluateAntiFloodGate } from "./antiFloodGate.ts";
 import {
   spawnAxisFour,
   extractTopCentroidComments,
@@ -281,4 +282,28 @@ Deno.test("SUBTASK-VAL-AXIS4-SPAWNER: Simulating 15 clustered FALSE_DICHOTOMY fl
   assertEquals(secondSpawn.spawned, false, "Must NOT spawn duplicate Axis-4 poll");
   assertEquals(secondSpawn.reason, "AXIS_4_ALREADY_EXISTS");
   assertEquals(dbPolls.length, 1, "Database must still contain exactly 1 Axis-4 poll");
+});
+
+Deno.test("Anti-Flood Gate: discards culture-war wedge bait and passes material civic policy", async () => {
+  const baitResult = await evaluateAntiFloodGate(
+    "Celebrity Slams Woke Boycott in Viral Feud Outrage Meltdown",
+    "Social media drama and clapback scandal dominate culture war gossip."
+  );
+  assertEquals(baitResult.is_wedge_bait, true);
+  assert(baitResult.wedge_bait_score > 0.7);
+  assert(baitResult.material_consequence_score < 0.3);
+
+  const policyResult = await evaluateAntiFloodGate(
+    "City Council Proposes Municipal Water Utility Budget & Zoning Ordinance",
+    "The statutory bill adjusts property tax allocations and infrastructure safety permits."
+  );
+  assertEquals(policyResult.is_wedge_bait, false);
+  assert(policyResult.material_consequence_score >= 0.3);
+
+  const inflammatoryPolicyResult = await evaluateAntiFloodGate(
+    "Viral backlash after lawmakers slash disability benefits",
+    "Monthly payments will decrease for thousands of residents."
+  );
+  assertEquals(inflammatoryPolicyResult.is_wedge_bait, false);
+  assert(inflammatoryPolicyResult.material_consequence_score >= 0.3);
 });
