@@ -342,7 +342,7 @@ export async function POST(
 
     // 4. Persist only real LLM answers from non-injection prompts; never store synthetic vectors
     if (source !== "fallback" && !isInjection) {
-      void persistClarifierCache({
+      await persistClarifierCache({
         hash: cacheKey.hash,
         originalText: modelEmbedding
           ? buildSemanticOriginalText(cleanPollId, cacheKey.normalizedQuestion)

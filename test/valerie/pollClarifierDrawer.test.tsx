@@ -92,7 +92,13 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-DRAWER-UI)", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("opens Hub Advocate Concierge handoff panel with pre-filled summary", () => {
+  it("opens Hub Advocate Concierge handoff panel without leaking ballot ID or summary in the URL", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
     render(
       <PollClarifierDrawer
         pollId="poll-ui-4"
@@ -109,7 +115,19 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-DRAWER-UI)", () => {
     expect(summaryField.value).toContain("four-plex housing near transit stops");
 
     const link = screen.getByRole("link", { name: /Open Hub Advocate Concierge/i });
-    expect(link.getAttribute("href")).toContain("https://hub.sunshade.icu/concierge?pollId=poll-ui-4&summary=");
+    expect(link.getAttribute("href")).toBe("https://hub.sunshade.icu/concierge");
     expect(link).toHaveClass("min-h-[44px]");
+
+    link.addEventListener("click", (e) => e.preventDefault());
+    fireEvent.click(link);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("[Ballot poll-ui-4]")
+      );
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("four-plex housing near transit stops")
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(/Question copied/i);
+    });
   });
 });

@@ -265,9 +265,11 @@ export async function evaluateAntiFloodGate(
           typeof parsed.wedge_bait_score === "number" &&
           Number.isFinite(parsed.wedge_bait_score)
         ) {
-          const materialScore = Number(clampUnit(parsed.material_consequence_score).toFixed(3));
-          const wedgeScore = Number(clampUnit(parsed.wedge_bait_score).toFixed(3));
-          const isWedgeBait = isWedgeBaitScores(materialScore, wedgeScore);
+          const rawMaterialScore = clampUnit(parsed.material_consequence_score);
+          const rawWedgeScore = clampUnit(parsed.wedge_bait_score);
+          const isWedgeBait = isWedgeBaitScores(rawMaterialScore, rawWedgeScore);
+          const materialScore = Number(rawMaterialScore.toFixed(3));
+          const wedgeScore = Number(rawWedgeScore.toFixed(3));
           const reason =
             typeof parsed.reason === "string" && parsed.reason.trim()
               ? parsed.reason.trim()

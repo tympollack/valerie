@@ -17,6 +17,7 @@ import type { LocaleGranularity, LocaleSentimentRecord } from "@/app/actions/val
 import { PremiseChallengeDrawer } from "@/components/valerie/PremiseChallengeDrawer"
 import { castVote } from "@/app/actions/vote"
 import { flagPollWithCommitGate, type FlagReason } from "@/app/actions/valerieFlagActions"
+import { isValerieMockMode, getMockPollById } from "@/lib/mock/valerieFixtures"
 import type { UserContext } from "@/app/actions/auth"
 import { usePollAuth } from "@/hooks/usePollAuth"
 import {
@@ -250,6 +251,19 @@ export function BivariatePollCard({
   const handleSubmit = useCallback(() => {
     setErrorMsg(null)
 
+    if (isValerieMockMode() && getMockPollById(currentPollId)) {
+      const unlockTime = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+      setLockedUntil(unlockTime)
+      setHasVoteReceipt(true)
+      setIsSubmitted(true)
+      onVoteSuccess?.({ likertScore, confidenceScore, comment })
+      if ((hasCompanions || packetId) && activePacketIndex === totalPacketPolls - 1) {
+        setIsPacketComplete(true)
+        onPacketComplete?.()
+      }
+      return
+    }
+
     startTransition(async () => {
       try {
         const result = await castVote({
@@ -301,6 +315,26 @@ export function BivariatePollCard({
   const handleChallengeSubmit = useCallback(
     (reason: FlagReason, missingAxisText?: string) => {
       setErrorMsg(null)
+
+      if (isValerieMockMode() && getMockPollById(currentPollId)) {
+        const unlockTime = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+        setLockedUntil(unlockTime)
+        setUserChallenge({
+          flagReason: reason,
+          suggestedAxisComment: missingAxisText,
+        })
+        setIsSubmitted(true)
+        setIsDrawerOpen(false)
+        onFlagSuccess?.({
+          flagReason: reason,
+          suggestedAxisComment: missingAxisText,
+        })
+        if ((hasCompanions || packetId) && activePacketIndex === totalPacketPolls - 1) {
+          setIsPacketComplete(true)
+          onPacketComplete?.()
+        }
+        return
+      }
 
       startFlagTransition(async () => {
         try {

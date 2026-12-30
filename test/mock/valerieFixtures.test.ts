@@ -16,7 +16,9 @@ import {
 } from "@/lib/mock/valerieFixtures";
 import { GET as getDecreePdf } from "@/app/api/decree/[id]/pdf/route";
 import { LocaleSentimentExplorer } from "@/components/valerie/LocaleSentimentExplorer";
+import { BivariatePollCard } from "@/components/valerie/BivariatePollCard";
 import * as localeActions from "@/app/actions/valerieLocaleActions";
+import * as voteActions from "@/app/actions/vote";
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
 
@@ -131,37 +133,82 @@ describe("lib/mock/valerieFixtures (TASK-VAL-SANDBOX-SEED-MOCK)", () => {
     expect(header).toBe("%PDF-");
   });
 
-  it("resolves all LocaleSentimentExplorer tiers from fixtures in mock mode without calling server action", async () => {
+  it("resolves all LocaleSentimentExplorer tiers from fixtures in mock mode and notifies onRecordsLoaded", async () => {
     process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE = "true";
     const actionSpy = vi.spyOn(localeActions, "fetchPollResultsByLocale");
+    const onRecordsLoaded = vi.fn();
 
     render(
       createElement(LocaleSentimentExplorer, {
         pollId: "mock-poll-national-003",
         initialGranularity: "NATIONAL",
         initialRecords: [],
+        onRecordsLoaded,
       })
     );
 
     await waitFor(() => {
       expect(screen.getByText("US")).toBeInTheDocument();
+      expect(onRecordsLoaded).toHaveBeenCalledWith(MOCK_LOCALE_ROLLUPS.NATIONAL, "NATIONAL");
     });
 
     fireEvent.click(screen.getByRole("button", { name: /State \/ Province/i }));
     await waitFor(() => {
       expect(screen.getByText("US-OH")).toBeInTheDocument();
+      expect(onRecordsLoaded).toHaveBeenCalledWith(MOCK_LOCALE_ROLLUPS.STATE, "STATE");
     });
 
     fireEvent.click(screen.getByRole("button", { name: /Local \(H3 \/ County\)/i }));
     await waitFor(() => {
       expect(screen.getByText("872a1072bffffff")).toBeInTheDocument();
+      expect(onRecordsLoaded).toHaveBeenCalledWith(MOCK_LOCALE_ROLLUPS.LOCAL, "LOCAL");
     });
 
     fireEvent.click(screen.getByRole("button", { name: /Global/i }));
     await waitFor(() => {
       expect(screen.getByText("GLOBAL")).toBeInTheDocument();
+      expect(onRecordsLoaded).toHaveBeenCalledWith(MOCK_LOCALE_ROLLUPS.GLOBAL, "GLOBAL");
     });
 
     expect(actionSpy).not.toHaveBeenCalled();
+  });
+
+  it("advances sandbox BivariatePollCard packet locally in mock mode without calling castVote", async () => {
+    process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE = "true";
+    const castVoteSpy = vi.spyOn(voteActions, "castVote");
+    const packet = getMockActivePacket();
+
+    render(
+      createElement(BivariatePollCard, {
+        pollId: packet.anchor_poll!.id,
+        questionText: packet.anchor_poll!.question_text,
+        category: packet.anchor_poll!.axis_category || "Civic Deliberation",
+        companionPolls: packet.companion_polls,
+        packetId: packet.packet_id ?? undefined,
+        userContext: {
+          authenticated: false,
+          userId: null,
+          email: null,
+          displayName: null,
+          isHumanVerified: false,
+          verificationTier: "UNVERIFIED",
+          trustState: "active",
+        },
+      })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Commit & Seal Bivariate Vote/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("packet-progress-banner")).toHaveTextContent(
+        /Up Next: Step 2 of 3/i
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("packet-step-badge")).toHaveTextContent(/Step 2 of 3/i);
+    });
+    expect(castVoteSpy).not.toHaveBeenCalled();
   });
 });

@@ -271,7 +271,7 @@ export function buildDeterministicNpovFallback(
 
   if (
     qLower.includes("against") ||
-    qLower.includes("con") ||
+    /\bcons?\b/.test(qLower) ||
     qLower.includes("critics") ||
     qLower.includes("downside")
   ) {

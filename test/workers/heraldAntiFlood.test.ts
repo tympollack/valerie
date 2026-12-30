@@ -80,6 +80,35 @@ describe("valerie-herald-agent Anti-Flood the Zone gate (TASK-VAL-HERALD-EDGE-AG
     expect(res.reason).toBe("Pure performative feud");
   });
 
+  it("evaluates strict cutoffs before rounding OpenAI scores to 3 decimals", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content:
+                  '{"material_consequence_score": 0.2996, "wedge_bait_score": 0.7004, "reason": "Borderline wedge bait"}',
+              },
+            },
+          ],
+        }),
+      })
+    );
+
+    const res = await evaluateAntiFloodGate(
+      "Borderline outrage headline",
+      "Borderline feud summary",
+      "test-openai-key"
+    );
+
+    expect(res.is_wedge_bait).toBe(true);
+    expect(res.wedge_bait_score).toBe(0.7);
+    expect(res.material_consequence_score).toBe(0.3);
+  });
+
   it("falls back deterministically when OpenAI returns malformed JSON or throws", async () => {
     vi.stubGlobal(
       "fetch",

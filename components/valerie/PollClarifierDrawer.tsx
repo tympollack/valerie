@@ -63,6 +63,7 @@ export function PollClarifierDrawer({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [isAdvocateOpen, setIsAdvocateOpen] = useState(false)
   const [advocateSummary, setAdvocateSummary] = useState("")
+  const [advocateCopied, setAdvocateCopied] = useState(false)
 
   const askQuestion = useCallback(
     async (rawQuestion: string) => {
@@ -147,9 +148,17 @@ export function PollClarifierDrawer({
     })
   }
 
-  const conciergeHref = `https://hub.sunshade.icu/concierge?pollId=${encodeURIComponent(
-    pollId
-  )}&summary=${encodeURIComponent(advocateSummary.trim())}`
+  const conciergeHref = "https://hub.sunshade.icu/concierge"
+
+  const handleOpenConcierge = () => {
+    const text = `[Ballot ${pollId}] ${advocateSummary.trim()}`
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).then(
+        () => setAdvocateCopied(true),
+        () => setAdvocateCopied(false)
+      )
+    }
+  }
 
   return (
     <div
@@ -279,16 +288,28 @@ export function PollClarifierDrawer({
                 </p>
                 <Textarea
                   value={advocateSummary}
-                  onChange={(e) => setAdvocateSummary(e.target.value)}
+                  onChange={(e) => {
+                    setAdvocateSummary(e.target.value)
+                    setAdvocateCopied(false)
+                  }}
                   rows={2}
                   maxLength={400}
                   aria-label="Question summary for your local advocate"
                   className="resize-none border-slate-800 bg-slate-950/70 text-xs text-slate-100"
                 />
+                <p className="text-[11px] text-slate-300">
+                  For your privacy, your question is copied to your clipboard instead of added to the URL.
+                </p>
+                {advocateCopied && (
+                  <p role="status" className="text-[11px] font-medium text-emerald-300">
+                    Question copied — paste it into the Hub Advocate Concierge.
+                  </p>
+                )}
                 <a
                   href={conciergeHref}
                   target="_blank"
                   rel="noreferrer"
+                  onClick={handleOpenConcierge}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-amber-300 focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:outline-none"
                 >
                   <span>Open Hub Advocate Concierge</span>
