@@ -1,7 +1,9 @@
 import { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { compileDecreeDossierData } from "@/lib/services/decreeDossierService";
+import { isValerieMockMode, getMockDecreeById } from "@/lib/mock/valerieFixtures";
 import { DecreePublicView } from "@/components/decree/DecreePublicView";
 import { Header } from "@/components/nav/Header";
 import { getCurrentUserContext } from "@/app/actions/auth";
@@ -33,8 +35,22 @@ export default async function DecreePage({ params, searchParams }: DecreePagePro
   const { embed } = (await searchParams) ?? {};
   const isCompactEmbed = embed === "badge" || embed === "1";
 
-  const supabase = await createClient();
-  const dossier = await compileDecreeDossierData(supabase, id);
+  let dossier;
+  if (isValerieMockMode()) {
+    const headerList = await headers();
+    const host = headerList.get("x-forwarded-host") || headerList.get("host");
+    const defaultProto =
+      host && (host.startsWith("localhost") || host.startsWith("127.0.0.1"))
+        ? "http"
+        : "https";
+    const proto = headerList.get("x-forwarded-proto") || defaultProto;
+    const origin = host
+      ? `${proto}://${host}`
+      : process.env.NEXT_PUBLIC_APP_URL || undefined;
+    dossier = getMockDecreeById(id, origin);
+  } else {
+    dossier = await compileDecreeDossierData(await createClient(), id);
+  }
 
   if (!dossier) {
     notFound();
