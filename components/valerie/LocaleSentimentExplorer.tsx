@@ -89,7 +89,9 @@ export function LocaleSentimentExplorer({
 
     if (pollId && initialRecords.length === 0) {
       if (isValerieMockMode() && getMockPollById(pollId)) {
-        setRecords(MOCK_LOCALE_ROLLUPS[granularity] ?? []);
+        const nextRecords = MOCK_LOCALE_ROLLUPS[granularity] ?? [];
+        setRecords(nextRecords);
+        onRecordsLoaded?.(nextRecords, granularity);
         return;
       }
       startTransition(async () => {
@@ -150,7 +152,9 @@ export function LocaleSentimentExplorer({
     if (!pollId) return;
 
     if (isValerieMockMode() && getMockPollById(pollId)) {
-      setRecords(MOCK_LOCALE_ROLLUPS[newGranularity] ?? []);
+      const nextRecords = MOCK_LOCALE_ROLLUPS[newGranularity] ?? [];
+      setRecords(nextRecords);
+      onRecordsLoaded?.(nextRecords, newGranularity);
       return;
     }
 

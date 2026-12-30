@@ -92,7 +92,13 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-DRAWER-UI)", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("opens Hub Advocate Concierge handoff panel with pre-filled summary", () => {
+  it("opens Hub Advocate Concierge handoff panel without leaking ballot ID or summary in the URL", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
     render(
       <PollClarifierDrawer
         pollId="poll-ui-4"
@@ -109,7 +115,48 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-DRAWER-UI)", () => {
     expect(summaryField.value).toContain("four-plex housing near transit stops");
 
     const link = screen.getByRole("link", { name: /Open Hub Advocate Concierge/i });
-    expect(link.getAttribute("href")).toContain("https://hub.sunshade.icu/concierge?pollId=poll-ui-4&summary=");
+    expect(link.getAttribute("href")).toBe("https://hub.sunshade.icu/concierge");
     expect(link).toHaveClass("min-h-[44px]");
+
+    fireEvent.click(screen.getByRole("button", { name: /Copy Question/i }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("[Ballot poll-ui-4]")
+      );
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("four-plex housing near transit stops")
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(/Question copied/i);
+    });
+  });
+
+  it("shows selectable manual-copy handoff text when clipboard write fails or is unavailable", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("Permission denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(
+      <PollClarifierDrawer
+        pollId="poll-ui-5"
+        questionText="Should bike lanes replace street parking on Elm Ave?"
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Ask a Question About This Ballot/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Still confused\? Ask your local advocate/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Copy Question/i }));
+
+    await waitFor(() => {
+      const manualInput = screen.getByTestId("hub-advocate-manual-copy") as HTMLInputElement;
+      expect(manualInput.readOnly).toBe(true);
+      expect(manualInput.value).toContain("[Ballot poll-ui-5]");
+      expect(manualInput.value).toContain("bike lanes replace street parking on Elm Ave");
+      expect(screen.getByRole("alert")).toHaveTextContent(/Clipboard access is unavailable/i);
+    });
+
+    const link = screen.getByRole("link", { name: /Open Hub Advocate Concierge/i });
+    expect(link.getAttribute("href")).toBe("https://hub.sunshade.icu/concierge");
   });
 });

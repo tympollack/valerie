@@ -63,6 +63,7 @@ export function PollClarifierDrawer({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [isAdvocateOpen, setIsAdvocateOpen] = useState(false)
   const [advocateSummary, setAdvocateSummary] = useState("")
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle")
 
   const askQuestion = useCallback(
     async (rawQuestion: string) => {
@@ -147,9 +148,22 @@ export function PollClarifierDrawer({
     })
   }
 
-  const conciergeHref = `https://hub.sunshade.icu/concierge?pollId=${encodeURIComponent(
-    pollId
-  )}&summary=${encodeURIComponent(advocateSummary.trim())}`
+  const conciergeHref = "https://hub.sunshade.icu/concierge"
+  const handoffText = `[Ballot ${pollId}] ${advocateSummary.trim()}`
+
+  const handleCopyHandoff = async () => {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(handoffText)
+        setCopyState("copied")
+        return
+      } catch {
+        setCopyState("manual")
+        return
+      }
+    }
+    setCopyState("manual")
+  }
 
   return (
     <div
@@ -279,21 +293,58 @@ export function PollClarifierDrawer({
                 </p>
                 <Textarea
                   value={advocateSummary}
-                  onChange={(e) => setAdvocateSummary(e.target.value)}
+                  onChange={(e) => {
+                    setAdvocateSummary(e.target.value)
+                    setCopyState("idle")
+                  }}
                   rows={2}
                   maxLength={400}
                   aria-label="Question summary for your local advocate"
                   className="resize-none border-slate-800 bg-slate-950/70 text-xs text-slate-100"
                 />
-                <a
-                  href={conciergeHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-amber-300 focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:outline-none"
-                >
-                  <span>Open Hub Advocate Concierge</span>
-                  <ExternalLink className="h-3.5 w-3.5 text-slate-950" />
-                </a>
+                <p className="text-[11px] text-slate-300">
+                  For your privacy, your question is never placed in the URL. Copy it first, then open the Hub Advocate Concierge.
+                </p>
+                {copyState === "copied" && (
+                  <p role="status" className="text-[11px] font-medium text-emerald-300">
+                    Question copied — paste it into the Hub Advocate Concierge.
+                  </p>
+                )}
+                {copyState === "manual" && (
+                  <div role="alert" className="space-y-1.5 rounded-lg border border-amber-500/40 bg-slate-950/80 p-2.5">
+                    <p className="text-[11px] font-medium text-amber-200">
+                      Clipboard access is unavailable. Select and copy the text below manually (Ctrl/Cmd+C), then paste it into the Hub Advocate Concierge.
+                    </p>
+                    <input
+                      type="text"
+                      readOnly
+                      value={handoffText}
+                      onFocus={(e) => e.currentTarget.select()}
+                      aria-label="Full advocate handoff text to copy manually"
+                      data-testid="hub-advocate-manual-copy"
+                      className="min-h-[44px] w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                )}
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void handleCopyHandoff()}
+                    className="min-h-[44px] flex-1 cursor-pointer rounded-lg border-amber-500/40 bg-slate-950/70 px-4 text-xs font-semibold text-amber-200 hover:bg-amber-950/40 focus-visible:ring-2 focus-visible:ring-amber-300"
+                  >
+                    Copy Question
+                  </Button>
+                  <a
+                    href={conciergeHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-amber-300 focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:outline-none"
+                  >
+                    <span>Open Hub Advocate Concierge</span>
+                    <ExternalLink className="h-3.5 w-3.5 text-slate-950" />
+                  </a>
+                </div>
               </div>
             )}
           </div>

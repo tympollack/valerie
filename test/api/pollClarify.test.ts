@@ -288,6 +288,74 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
     const oppositionData = (await oppositionRes.json()) as { answer: string };
     expect(oppositionData.answer).toMatch(/No itemized opposition arguments are attached/i);
     expect(oppositionData.answer).not.toMatch(/enforcement costs|reduced flexibility/i);
+
+    const prosConsRes = await POST(
+      makeRequest("poll-123", { question: "What are the pros and cons?" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    const prosConsData = (await prosConsRes.json()) as { answer: string };
+    expect(prosConsData.answer).toMatch(/No itemized opposition arguments are attached/i);
+
+    const consequencesRes = await POST(
+      makeRequest("poll-123", { question: "What are the consequences of this measure?" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    const consequencesData = (await consequencesRes.json()) as { answer: string };
+    expect(consequencesData.answer).not.toMatch(/No itemized opposition arguments are attached/i);
+
+    const confidenceRes = await POST(
+      makeRequest("poll-123", { question: "How does confidence work?" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    const confidenceData = (await confidenceRes.json()) as { answer: string };
+    expect(confidenceData.answer).not.toMatch(/No itemized opposition arguments are attached/i);
+  });
+
+  it("awaits cache persistence before returning a fresh LLM answer", async () => {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          candidates: [
+            { content: { parts: [{ text: "Persisted Gemini answer." }] } },
+          ],
+        }),
+      })
+    );
+
+    let resolveUpsert!: (value: { error: null }) => void;
+    let upsertSettled = false;
+    mockUpsert.mockImplementationOnce(
+      () =>
+        new Promise<{ error: null }>((resolve) => {
+          resolveUpsert = (value) => {
+            upsertSettled = true;
+            resolve(value);
+          };
+        })
+    );
+
+    let responseSettled = false;
+    const postPromise = POST(
+      makeRequest("poll-123", { question: "Summarize the ballot" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    ).then((response) => {
+      responseSettled = true;
+      return response;
+    });
+
+    await vi.waitFor(() => {
+      expect(mockUpsert).toHaveBeenCalledTimes(1);
+    });
+    expect(responseSettled).toBe(false);
+    expect(upsertSettled).toBe(false);
+
+    resolveUpsert({ error: null });
+    const res = await postPromise;
+    expect(res.status).toBe(200);
+    expect(upsertSettled).toBe(true);
   });
 
   it("isolates Gemini systemInstruction from user question and skips cache writes for prompt injections", async () => {

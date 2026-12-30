@@ -612,7 +612,7 @@ export async function processHeraldIngest(
   );
   if (antiFlood.is_wedge_bait) {
     if (supabase && options?.existingIngestId && !options?.dryRun) {
-      const { error: filterErr } = await supabase
+      const { data: rejectedRows, error: filterErr } = await supabase
         .schema("valerie")
         .from("news_ingest_queue")
         .update({
@@ -624,9 +624,27 @@ export async function processHeraldIngest(
             evaluated_at: new Date().toISOString(),
           },
         })
-        .eq("id", ingestId);
+        .eq("id", ingestId)
+        .eq("status", "pending")
+        .select("id");
       if (filterErr) {
         console.warn("[valerie-herald-agent] Failed to mark filtered_wedge_bait:", filterErr.message);
+        return {
+          ingest_id: ingestId,
+          headline: cluster.headline,
+          status: "already_claimed",
+          controversy_dispersion: cluster.controversy_dispersion,
+          reason: `Queue record ${ingestId} could not be rejected from pending: ${filterErr.message}`,
+        };
+      }
+      if (!rejectedRows || rejectedRows.length === 0) {
+        return {
+          ingest_id: ingestId,
+          headline: cluster.headline,
+          status: "already_claimed",
+          controversy_dispersion: cluster.controversy_dispersion,
+          reason: `Queue record ${ingestId} was already claimed by another worker or is no longer pending.`,
+        };
       }
     }
 
