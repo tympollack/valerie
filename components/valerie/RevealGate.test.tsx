@@ -120,6 +120,8 @@ describe("RevealGate Component", () => {
 
     expect(screen.getByText(/20 validated responses/i)).toBeInTheDocument();
     expect(screen.getByText("+1.05")).toBeInTheDocument();
+    expect(screen.getByTestId("unifying-consensus-card")).toBeInTheDocument();
+    expect(screen.getByText(/Where We Agree/i)).toBeInTheDocument();
     expect(screen.queryByText("78.4%")).not.toBeInTheDocument();
     expect(screen.queryByText(/2D Sentiment × Conviction Density Matrix/i)).not.toBeInTheDocument();
 
