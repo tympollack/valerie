@@ -18,6 +18,7 @@ import {
 } from "@/lib/auth/ssoHandshake";
 import { resolveVoterLocale } from "@/lib/geo/resolveVoterLocale";
 import { getDynamicSettingNumeric } from "@/app/actions/valerieSettingsActions";
+import { emitVotaryMilestonesNonBlocking } from "@/lib/hub/achievements";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 
@@ -241,6 +242,13 @@ export async function submitVote(payload: VotePayload): Promise<VoteResult> {
     } catch (invokeErr) {
       console.warn("[Project Valerie] Cluster invocation trigger warning:", invokeErr);
     }
+
+    // 6b. Non-blocking SunShade Hub civic milestone sync (never fails ballot commit)
+    emitVotaryMilestonesNonBlocking(resolvedUserId, {
+      source: "ballot_commit",
+      poll_id: pollId,
+      response_id: data?.id ?? null,
+    });
 
     // 7. Revalidate cached rendering of the poll page
     try {

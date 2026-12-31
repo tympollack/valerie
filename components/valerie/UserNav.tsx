@@ -402,21 +402,46 @@ export function UserNav({ initialUserContext, className }: UserNavProps) {
       >
           {/* Popover Header */}
           <div className="space-y-3 border-b border-slate-800 bg-cyan-950/40 p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 to-teal-500 text-sm font-bold text-slate-950">
-                  {initialLetter}
+            {userContext.isHumanVerified ? (
+              <Link
+                href="/profile"
+                onClick={() => setIsOpen(false)}
+                className="group -m-1 flex items-center justify-between rounded-lg p-1 transition-colors hover:bg-cyan-950/50"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 to-teal-500 text-sm font-bold text-slate-950">
+                    {initialLetter}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-100 group-hover:text-cyan-200">
+                      {userContext.displayName || "SunShade Citizen"}
+                    </p>
+                    <p className="truncate text-xs text-slate-400">
+                      {userContext.email || "Hub Authenticated User"}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-slate-100">
-                    {userContext.displayName || "SunShade Citizen"}
-                  </p>
-                  <p className="truncate text-xs text-slate-400">
-                    {userContext.email || "Hub Authenticated User"}
-                  </p>
+                <span className="shrink-0 text-[10px] font-medium text-cyan-300/80 group-hover:text-cyan-200">
+                  Profile →
+                </span>
+              </Link>
+            ) : (
+              <div className="flex items-center justify-between">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 to-teal-500 text-sm font-bold text-slate-950">
+                    {initialLetter}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-100">
+                      {userContext.displayName || "SunShade Citizen"}
+                    </p>
+                    <p className="truncate text-xs text-slate-400">
+                      {userContext.email || "Hub Authenticated User"}
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Verification Badge */}
             <div className="flex items-center justify-between pt-1">
@@ -494,6 +519,18 @@ export function UserNav({ initialUserContext, className }: UserNavProps) {
 
             {/* Menu Links */}
             <div className="space-y-1 border-t border-slate-800/80 pt-1">
+              <Link
+                href="/profile"
+                onClick={() => setIsOpen(false)}
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-slate-300 transition-colors hover:bg-slate-900 hover:text-slate-100"
+              >
+                <div className="flex items-center gap-2">
+                  <User className="h-3.5 w-3.5 text-cyan-400" />
+                  <span>Civic Profile &amp; Stats</span>
+                </div>
+                <span className="text-[10px] text-slate-500">Milestones</span>
+              </Link>
+
               <Link
                 href="/my-ballots"
                 onClick={() => setIsOpen(false)}
