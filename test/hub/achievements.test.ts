@@ -11,6 +11,11 @@ const mockRpc = vi.fn();
 const mockSchema = vi.fn(() => ({
   rpc: mockRpc,
 }));
+const mockAfter = vi.fn();
+
+vi.mock("next/server", () => ({
+  after: (cb: () => unknown) => mockAfter(cb),
+}));
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(() => ({
@@ -156,7 +161,18 @@ describe("lib/hub/achievements", () => {
     const failedProfile = await syncVotaryMilestonesServer("usr-123");
     expect(failedProfile.skipped).toBe("profile_rpc_unavailable");
 
-    // Non-blocking wrapper returns synchronously and never throws
+    // Schedules sync via Next.js after() so serverless hosts keep the invocation alive
+    mockAfter.mockClear();
+    emitVotaryMilestonesNonBlocking("usr-123", { source: "ballot_commit" });
+    expect(mockAfter).toHaveBeenCalledTimes(1);
+    const scheduledCallback = mockAfter.mock.calls[0][0];
+    expect(typeof scheduledCallback).toBe("function");
+    await scheduledCallback();
+
+    // Falls back gracefully when after() throws outside a Next.js request scope
+    mockAfter.mockImplementationOnce(() => {
+      throw new Error("after was called outside a request scope");
+    });
     expect(() => emitVotaryMilestonesNonBlocking("usr-123")).not.toThrow();
   });
 });

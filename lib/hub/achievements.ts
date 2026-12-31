@@ -16,6 +16,7 @@ import {
   type AchievementUnlockEvent,
 } from "@digitalcanopy/achievements";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { after } from "next/server";
 
 export const VOTARY_ACHIEVEMENT_KEYS = {
   VOTARY_FIRST_SEAL: "valerie:first_ballot_sealed",
@@ -258,24 +259,29 @@ export async function syncVotaryMilestonesServer(
 }
 
 /**
- * Fire-and-forget wrapper ensuring Hub achievement sync never blocks, slows,
- * or rolls back a citizen's ballot commit or premise flag submission.
+ * Schedules Hub achievement sync with Next.js after() so serverless hosts
+ * keep the invocation alive past the response without blocking, delaying,
+ * or rolling back a citizen's ballot commit or premise flag submission.
  */
 export function emitVotaryMilestonesNonBlocking(
   userId: string,
   context?: Record<string, unknown>
 ): void {
-  try {
-    void syncVotaryMilestonesServer(userId, context).catch((err: unknown) => {
+  const runSync = async () => {
+    try {
+      await syncVotaryMilestonesServer(userId, context);
+    } catch (err: unknown) {
       console.warn(
         "[Project Valerie] Non-blocking Hub achievement sync warning:",
         err
       );
-    });
-  } catch (err: unknown) {
-    console.warn(
-      "[Project Valerie] Non-blocking Hub achievement dispatch warning:",
-      err
-    );
+    }
+  };
+
+  try {
+    after(runSync);
+  } catch {
+    // Outside a Next.js request scope (e.g., direct unit test or CLI script)
+    void runSync();
   }
 }

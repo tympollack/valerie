@@ -193,4 +193,105 @@ describe("getUserCivicProfileAction", () => {
     expect(res.profile).toBeNull();
     expect(res.error).toContain("FORBIDDEN");
   });
+
+  it("does not credit unrelated same-home/same-day votes or response-only clusters as a completed packet", async () => {
+    mockRpc.mockResolvedValue({
+      data: null,
+      error: { code: "PGRST202", message: "Could not find the function valerie.get_user_civic_profile" },
+    });
+
+    mockVotesQuery.mockResolvedValue({
+      data: [
+        {
+          id: "r1",
+          poll_id: "p1",
+          likert_score: 1,
+          confidence_score: 70,
+          cluster_id: "sent-cluster-1",
+          h3_res7: "872a956abffffff",
+          locked_until: "2026-12-01T10:00:00.000Z",
+          created_at: "2026-12-01T09:00:00.000Z",
+        },
+        {
+          id: "r2",
+          poll_id: "p2",
+          likert_score: 1,
+          confidence_score: 75,
+          cluster_id: "sent-cluster-1",
+          h3_res7: "872a956abffffff",
+          locked_until: "2026-12-01T10:00:00.000Z",
+          created_at: "2026-12-01T09:05:00.000Z",
+        },
+        {
+          id: "r3",
+          poll_id: "p3",
+          likert_score: 1,
+          confidence_score: 80,
+          cluster_id: "sent-cluster-1",
+          h3_res7: "872a956abffffff",
+          locked_until: "2026-12-01T10:00:00.000Z",
+          created_at: "2026-12-01T09:10:00.000Z",
+        },
+      ],
+      error: null,
+    });
+    mockFlagsQuery.mockResolvedValue({ data: [], error: null });
+    mockPollsQuery.mockResolvedValue({
+      data: [
+        { id: "p1", cluster_id: "poll-c1", axis_category: null, material_domain: "CIVIC_INFRASTRUCTURE" },
+        { id: "p2", cluster_id: "poll-c2", axis_category: null, material_domain: "CIVIC_INFRASTRUCTURE" },
+        { id: "p3", cluster_id: "poll-c3", axis_category: null, material_domain: "CIVIC_INFRASTRUCTURE" },
+      ],
+      error: null,
+    });
+
+    const res = await getUserCivicProfileAction();
+    expect(res.success).toBe(true);
+    expect(res.profile?.milestones.PACKET_COMPLETER.unlocked).toBe(false);
+    expect(res.profile?.milestones.PACKET_COMPLETER.unlockedAt).toBeNull();
+  });
+
+  it("credits axis-only and non-default domain-only packets in the fallback", async () => {
+    mockRpc.mockResolvedValue({
+      data: null,
+      error: { code: "PGRST202", message: "Could not find the function valerie.get_user_civic_profile" },
+    });
+
+    mockVotesQuery.mockResolvedValue({
+      data: [
+        { id: "r1", poll_id: "p1", likert_score: 1, confidence_score: 65, locked_until: "2026-12-01T10:00:00.000Z", created_at: "2026-12-01T09:00:00.000Z" },
+        { id: "r2", poll_id: "p2", likert_score: 0, confidence_score: 50, locked_until: "2026-12-01T10:00:00.000Z", created_at: "2026-12-01T09:05:00.000Z" },
+        { id: "r3", poll_id: "p3", likert_score: -1, confidence_score: 80, locked_until: "2026-12-01T10:00:00.000Z", created_at: "2026-12-01T09:10:00.000Z" },
+      ],
+      error: null,
+    });
+    mockFlagsQuery.mockResolvedValue({ data: [], error: null });
+    mockPollsQuery.mockResolvedValue({
+      data: [
+        { id: "p1", cluster_id: null, axis_category: "grid-reliability", material_domain: "CIVIC_INFRASTRUCTURE" },
+        { id: "p2", cluster_id: null, axis_category: "grid-reliability", material_domain: "CIVIC_INFRASTRUCTURE" },
+        { id: "p3", cluster_id: null, axis_category: "grid-reliability", material_domain: "CIVIC_INFRASTRUCTURE" },
+      ],
+      error: null,
+    });
+
+    const axisRes = await getUserCivicProfileAction();
+    expect(axisRes.success).toBe(true);
+    expect(axisRes.profile?.milestones.PACKET_COMPLETER.unlocked).toBe(true);
+    expect(axisRes.profile?.milestones.PACKET_COMPLETER.unlockedAt).toBe("2026-12-01T09:10:00.000Z");
+
+    mockPollsQuery.mockResolvedValue({
+      data: [
+        { id: "p1", cluster_id: null, axis_category: null, material_domain: "HEALTHCARE" },
+        { id: "p2", cluster_id: null, axis_category: null, material_domain: "HEALTHCARE" },
+        { id: "p3", cluster_id: null, axis_category: null, material_domain: "HEALTHCARE" },
+      ],
+      error: null,
+    });
+
+    const domainRes = await getUserCivicProfileAction();
+    expect(domainRes.success).toBe(true);
+    expect(domainRes.profile?.milestones.PACKET_COMPLETER.unlocked).toBe(true);
+    expect(domainRes.profile?.milestones.PACKET_COMPLETER.unlockedAt).toBe("2026-12-01T09:10:00.000Z");
+  });
 });

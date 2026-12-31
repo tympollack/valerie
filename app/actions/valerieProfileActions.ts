@@ -13,6 +13,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { extractSSOToken, validateSSOHandshake } from "@/lib/auth/ssoHandshake";
 import { getStanceArchetype, type StanceArchetype } from "@/lib/valerie/stanceNomenclature";
+import { findPacketCompletedAt, type PacketVotePollRecord } from "@/lib/valerie/packetCompletion";
 import { cookies, headers } from "next/headers";
 
 export type CivicMilestoneKey =
@@ -240,7 +241,7 @@ async function fallbackCivicProfileQuery(
   const [votesRes, flagsRes] = await Promise.all([
     target
       .from("poll_responses")
-      .select("id, poll_id, likert_score, confidence_score, cluster_id, h3_res7, h3_hex_index, locked_until, created_at")
+      .select("id, poll_id, likert_score, confidence_score, locked_until, created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: true }),
     target
@@ -285,7 +286,7 @@ async function fallbackCivicProfileQuery(
   if (pollIds.length > 0) {
     const { data: pollsData, error: pollsErr } = await target
       .from("polls")
-      .select("id, cluster_id, h3_res7, material_domain")
+      .select("id, cluster_id, axis_category, material_domain")
       .in("id", pollIds);
 
     if (pollsErr) {
@@ -310,12 +311,10 @@ async function fallbackCivicProfileQuery(
   let minConf = Infinity;
   let maxConf = -Infinity;
   let measuredDeliberatorAt: string | null = null;
-  let packetCompletedAt: string | null = null;
 
   const archetypeCounts = new Map<StanceArchetype, number>();
   const domainCounts = new Map<string, number>();
-  const clusterCounts = new Map<string, number>();
-  const districtDayCounts = new Map<string, number>();
+  const packetRecords: PacketVotePollRecord[] = [];
 
   votes.forEach((v, idx) => {
     const conf = toFiniteNumber(v.confidence_score);
@@ -341,25 +340,18 @@ async function fallbackCivicProfileQuery(
     const domain = String(poll?.material_domain || "GENERAL").trim() || "GENERAL";
     domainCounts.set(domain, (domainCounts.get(domain) ?? 0) + 1);
 
-    const clusterId = v.cluster_id || poll?.cluster_id;
-    if (clusterId) {
-      const next = (clusterCounts.get(clusterId) ?? 0) + 1;
-      clusterCounts.set(clusterId, next);
-      if (!packetCompletedAt && next >= 3) {
-        packetCompletedAt = v.created_at ?? null;
-      }
-    }
-
-    const h3 = v.h3_res7 || v.h3_hex_index || poll?.h3_res7;
-    if (h3 && v.created_at) {
-      const dayKey = `${h3}:${String(v.created_at).slice(0, 10)}`;
-      const next = (districtDayCounts.get(dayKey) ?? 0) + 1;
-      districtDayCounts.set(dayKey, next);
-      if (!packetCompletedAt && next >= 3) {
-        packetCompletedAt = v.created_at ?? null;
-      }
+    if (poll) {
+      packetRecords.push({
+        pollId: String(v.poll_id),
+        createdAt: typeof v.created_at === "string" ? v.created_at : null,
+        pollClusterId: typeof poll.cluster_id === "string" ? poll.cluster_id : null,
+        pollAxisCategory: typeof poll.axis_category === "string" ? poll.axis_category : null,
+        pollMaterialDomain: typeof poll.material_domain === "string" ? poll.material_domain : null,
+      });
     }
   });
+
+  const packetCompletedAt = findPacketCompletedAt(packetRecords);
 
   const totalVotes = votes.length;
   const meanConfidence = totalVotes > 0 ? Number((confSum / totalVotes).toFixed(2)) : 0;
