@@ -103,60 +103,68 @@ function toFiniteNumber(val: unknown, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
-function normalizeMilestone(raw: any): CivicMilestoneStatus {
-  const unlocked = Boolean(raw?.unlocked);
+function asRecord(val: unknown): Record<string, unknown> | null {
+  return val !== null && typeof val === "object" ? (val as Record<string, unknown>) : null;
+}
+
+function normalizeMilestone(raw: unknown): CivicMilestoneStatus {
+  const record = asRecord(raw);
+  const unlocked = Boolean(record?.unlocked);
   return {
     unlocked,
-    unlockedAt: unlocked && typeof raw?.unlocked_at === "string" ? raw.unlocked_at : null,
+    unlockedAt: unlocked && typeof record?.unlocked_at === "string" ? record.unlocked_at : null,
   };
 }
 
-function normalizeProfilePayload(userId: string, raw: any): CivicProfileData {
-  if (!raw || typeof raw !== "object") {
+function normalizeProfilePayload(userId: string, raw: unknown): CivicProfileData {
+  const record = asRecord(raw);
+  if (!record) {
     return createEmptyProfile(userId);
   }
 
-  const rawArchetypes = Array.isArray(raw.archetype_breakdown)
-    ? raw.archetype_breakdown
+  const rawArchetypes = Array.isArray(record.archetype_breakdown)
+    ? record.archetype_breakdown
     : [];
   const archetypeBreakdown: ArchetypeBreakdownItem[] = rawArchetypes
-    .map((item: any) => {
-      const name = String(item?.archetype || "");
+    .map((item: unknown) => {
+      const entry = asRecord(item);
+      const name = String(entry?.archetype || "");
       const archetype: StanceArchetype = VALID_ARCHETYPES.has(name)
         ? (name as StanceArchetype)
         : "Balanced Inquiry";
       return {
         archetype,
-        count: Math.max(0, Math.round(toFiniteNumber(item?.count))),
-        percentage: Math.max(0, toFiniteNumber(item?.percentage)),
+        count: Math.max(0, Math.round(toFiniteNumber(entry?.count))),
+        percentage: Math.max(0, toFiniteNumber(entry?.percentage)),
       };
     })
     .filter((item: ArchetypeBreakdownItem) => item.count > 0);
 
-  const rawDomains = Array.isArray(raw.domain_participation)
-    ? raw.domain_participation
+  const rawDomains = Array.isArray(record.domain_participation)
+    ? record.domain_participation
     : [];
   const domainParticipation: DomainParticipationItem[] = rawDomains
-    .map((item: any) => ({
-      domain: String(item?.domain || "GENERAL"),
-      count: Math.max(0, Math.round(toFiniteNumber(item?.count))),
-      percentage: Math.max(0, toFiniteNumber(item?.percentage)),
-    }))
+    .map((item: unknown) => {
+      const entry = asRecord(item);
+      return {
+        domain: String(entry?.domain || "GENERAL"),
+        count: Math.max(0, Math.round(toFiniteNumber(entry?.count))),
+        percentage: Math.max(0, toFiniteNumber(entry?.percentage)),
+      };
+    })
     .filter((item: DomainParticipationItem) => item.count > 0);
 
-  const rawMilestones = raw.milestones && typeof raw.milestones === "object"
-    ? raw.milestones
-    : {};
+  const rawMilestones = asRecord(record.milestones) ?? {};
 
   return {
-    userId: typeof raw.user_id === "string" ? raw.user_id : userId,
-    totalVotes: Math.max(0, Math.round(toFiniteNumber(raw.total_votes))),
-    sealedCount: Math.max(0, Math.round(toFiniteNumber(raw.sealed_count))),
-    unlockedCount: Math.max(0, Math.round(toFiniteNumber(raw.unlocked_count))),
-    meanConfidence: toFiniteNumber(raw.mean_confidence),
-    stddevConfidence: toFiniteNumber(raw.stddev_confidence),
-    highConvictionCount: Math.max(0, Math.round(toFiniteNumber(raw.high_conviction_count))),
-    flagCount: Math.max(0, Math.round(toFiniteNumber(raw.flag_count))),
+    userId: typeof record.user_id === "string" ? record.user_id : userId,
+    totalVotes: Math.max(0, Math.round(toFiniteNumber(record.total_votes))),
+    sealedCount: Math.max(0, Math.round(toFiniteNumber(record.sealed_count))),
+    unlockedCount: Math.max(0, Math.round(toFiniteNumber(record.unlocked_count))),
+    meanConfidence: toFiniteNumber(record.mean_confidence),
+    stddevConfidence: toFiniteNumber(record.stddev_confidence),
+    highConvictionCount: Math.max(0, Math.round(toFiniteNumber(record.high_conviction_count))),
+    flagCount: Math.max(0, Math.round(toFiniteNumber(record.flag_count))),
     archetypeBreakdown,
     domainParticipation,
     milestones: {
@@ -232,11 +240,34 @@ async function resolveAuthenticatedUser(): Promise<{
   return { supabase, userId };
 }
 
+type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
+
+interface RawVoteRow {
+  id?: string;
+  poll_id?: string | null;
+  likert_score?: unknown;
+  confidence_score?: unknown;
+  locked_until?: string | null;
+  created_at?: string | null;
+}
+
+interface RawFlagRow {
+  id?: string;
+  created_at?: string | null;
+}
+
+interface RawPollRow {
+  id: string;
+  cluster_id?: string | null;
+  axis_category?: string | null;
+  material_domain?: string | null;
+}
+
 async function fallbackCivicProfileQuery(
-  supabase: any,
+  supabase: SupabaseClient,
   userId: string
 ): Promise<GetUserCivicProfileResult> {
-  const target = typeof supabase.schema === "function" ? supabase.schema("valerie") : supabase;
+  const target = supabase.schema("valerie");
 
   const [votesRes, flagsRes] = await Promise.all([
     target
@@ -269,8 +300,8 @@ async function fallbackCivicProfileQuery(
     };
   }
 
-  const votes: any[] = Array.isArray(votesRes.data) ? votesRes.data : [];
-  const flags: any[] = Array.isArray(flagsRes.data) ? flagsRes.data : [];
+  const votes: RawVoteRow[] = Array.isArray(votesRes.data) ? (votesRes.data as RawVoteRow[]) : [];
+  const flags: RawFlagRow[] = Array.isArray(flagsRes.data) ? (flagsRes.data as RawFlagRow[]) : [];
 
   if (votes.length === 0 && flags.length === 0) {
     return {
@@ -280,8 +311,10 @@ async function fallbackCivicProfileQuery(
     };
   }
 
-  const pollIds = Array.from(new Set(votes.map((v) => v?.poll_id).filter(Boolean)));
-  const pollMap = new Map<string, any>();
+  const pollIds = Array.from(
+    new Set(votes.map((v) => v?.poll_id).filter((id): id is string => typeof id === "string" && id.length > 0))
+  );
+  const pollMap = new Map<string, RawPollRow>();
 
   if (pollIds.length > 0) {
     const { data: pollsData, error: pollsErr } = await target
@@ -298,7 +331,7 @@ async function fallbackCivicProfileQuery(
       };
     }
 
-    for (const p of Array.isArray(pollsData) ? pollsData : []) {
+    for (const p of Array.isArray(pollsData) ? (pollsData as RawPollRow[]) : []) {
       pollMap.set(p.id, p);
     }
   }
@@ -336,7 +369,7 @@ async function fallbackCivicProfileQuery(
     const archetype = getStanceArchetype(likert, conf);
     archetypeCounts.set(archetype, (archetypeCounts.get(archetype) ?? 0) + 1);
 
-    const poll = pollMap.get(v.poll_id);
+    const poll = v.poll_id ? pollMap.get(v.poll_id) : undefined;
     const domain = String(poll?.material_domain || "GENERAL").trim() || "GENERAL";
     domainCounts.set(domain, (domainCounts.get(domain) ?? 0) + 1);
 
@@ -433,10 +466,7 @@ export async function getUserCivicProfileAction(): Promise<GetUserCivicProfileRe
       };
     }
 
-    const target =
-      typeof (supabase as any).schema === "function"
-        ? (supabase as any).schema("valerie")
-        : supabase;
+    const target = supabase.schema("valerie");
 
     const { data, error } = await target.rpc("get_user_civic_profile", {
       p_user_id: userId,

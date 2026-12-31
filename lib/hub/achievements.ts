@@ -175,13 +175,23 @@ export function evaluateVotaryMilestones(
   });
 }
 
-function extractMetricsFromProfile(raw: any): VotaryMilestoneMetricsInput | null {
+function extractMetricsFromProfile(raw: unknown): VotaryMilestoneMetricsInput | null {
   if (!raw || typeof raw !== "object") return null;
 
-  const totalVotes = Number(raw.total_votes ?? 0);
-  const stddevConfidence = Number(raw.stddev_confidence ?? 0);
-  const flagCount = Number(raw.flag_count ?? 0);
-  const packetCompleted = Boolean(raw.milestones?.PACKET_COMPLETER?.unlocked);
+  const record = raw as Record<string, unknown>;
+  const milestones =
+    record.milestones && typeof record.milestones === "object"
+      ? (record.milestones as Record<string, unknown>)
+      : null;
+  const packetMilestone =
+    milestones?.PACKET_COMPLETER && typeof milestones.PACKET_COMPLETER === "object"
+      ? (milestones.PACKET_COMPLETER as Record<string, unknown>)
+      : null;
+
+  const totalVotes = Number(record.total_votes ?? 0);
+  const stddevConfidence = Number(record.stddev_confidence ?? 0);
+  const flagCount = Number(record.flag_count ?? 0);
+  const packetCompleted = Boolean(packetMilestone?.unlocked);
 
   return {
     totalVotes: Number.isFinite(totalVotes) ? totalVotes : 0,
