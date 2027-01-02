@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { PollClarifierDrawer } from "@/components/valerie/PollClarifierDrawer";
+import { resetClarifierPersonaMemoryFallback } from "@/hooks/useClarifierPersona";
 import { CLARIFIER_PERSONA_STORAGE_KEY } from "@/lib/valerie/pollClarifier";
 
 describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-UI)", () => {
@@ -9,12 +10,15 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-UI)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    resetClarifierPersonaMemoryFallback();
     delete process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE;
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     window.localStorage.clear();
+    resetClarifierPersonaMemoryFallback();
     if (originalMock === undefined) delete process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE;
     else process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE = originalMock;
   });
@@ -218,5 +222,107 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-UI)", () => {
 
     const link = screen.getByRole("link", { name: /Open Hub Advocate Concierge/i });
     expect(link.getAttribute("href")).toBe("https://hub.sunshade.icu/concierge");
+  });
+
+  it("switches persona in memory and sends the selected persona when localStorage.setItem throws", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        answer: "Clarise reviewed the statutory clauses.",
+        source: "gemini",
+        cached: false,
+        persona: "clarise",
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    render(
+      <PollClarifierDrawer
+        pollId="poll-blocked-storage"
+        questionText="Should the city adopt new transit zoning rules?"
+      />
+    );
+
+    const clariseRadio = screen.getByRole("radio", { name: "Clarise" });
+    fireEvent.click(clariseRadio);
+
+    expect(clariseRadio).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("poll-clarifier-toggle")).toHaveTextContent(
+      /Ask Clarise how this impacts your wallet/i
+    );
+
+    fireEvent.click(screen.getByTestId("poll-clarifier-toggle"));
+    fireEvent.click(screen.getByRole("button", { name: /Tax \/ Wallet Impact/i }));
+
+    await waitFor(() => {
+      expect(mockFetch).toHaveBeenCalledWith(
+        "/api/poll/poll-blocked-storage/clarify",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            question: "How does this impact taxes and my wallet?",
+            persona: "clarise",
+            questionText: "Should the city adopt new transit zoning rules?",
+          }),
+        })
+      );
+    });
+  });
+
+  it("supports roving tabIndex and arrow-key switching on the persona radiogroup", () => {
+    render(
+      <PollClarifierDrawer
+        pollId="poll-a11y-radio"
+        questionText="Should the city expand park lighting?"
+      />
+    );
+
+    const clarenceRadio = screen.getByRole("radio", { name: "Clarence" });
+    const clariseRadio = screen.getByRole("radio", { name: "Clarise" });
+
+    // Single tab stop initially on Clarence
+    expect(clarenceRadio).toHaveAttribute("tabIndex", "0");
+    expect(clariseRadio).toHaveAttribute("tabIndex", "-1");
+
+    clarenceRadio.focus();
+    fireEvent.keyDown(clarenceRadio, { key: "ArrowRight" });
+
+    expect(clariseRadio).toHaveAttribute("aria-checked", "true");
+    expect(clariseRadio).toHaveAttribute("tabIndex", "0");
+    expect(clarenceRadio).toHaveAttribute("tabIndex", "-1");
+    expect(clariseRadio).toHaveFocus();
+
+    fireEvent.keyDown(clariseRadio, { key: "ArrowLeft" });
+    expect(clarenceRadio).toHaveAttribute("aria-checked", "true");
+    expect(clarenceRadio).toHaveAttribute("tabIndex", "0");
+    expect(clariseRadio).toHaveAttribute("tabIndex", "-1");
+    expect(clarenceRadio).toHaveFocus();
+  });
+
+  it("includes recorded mock fixture source_urls for Who Drafted This? in sandbox mode", async () => {
+    process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE = "true";
+    const mockFetch = vi.fn();
+    vi.stubGlobal("fetch", mockFetch);
+
+    render(
+      <PollClarifierDrawer
+        pollId="mock-poll-local-001"
+        questionText="Should the city expand [[pedestrian-only zone]] hours along Main Street to prioritize foot safety over curbside parking?"
+      />
+    );
+
+    fireEvent.click(screen.getByTestId("poll-clarifier-toggle"));
+    fireEvent.click(screen.getByRole("button", { name: /Who Drafted This\?/i }));
+
+    await waitFor(() => {
+      const card = screen.getByTestId("clarifier-response-card");
+      expect(card).toHaveTextContent("https://valerie-stag.sunshade.icu/sources/main-street-corridor");
+      expect(card).not.toHaveTextContent(/No external source links are attached/i);
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

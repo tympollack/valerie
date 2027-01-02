@@ -346,7 +346,7 @@ export function buildDeterministicNpovFallback(
 
   if (
     qLower.includes("drafted") ||
-    qLower.includes("author") ||
+    /\bauthors?(?:hip)?\b|\bauthored\b/.test(qLower) ||
     qLower.includes("sponsor") ||
     qLower.includes("wrote this")
   ) {

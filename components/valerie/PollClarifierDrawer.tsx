@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useCallback, type FormEvent } from "react"
+import { useState, useCallback, useRef, type FormEvent, type KeyboardEvent } from "react"
 import {
   ChevronDown,
   Send,
@@ -17,6 +17,7 @@ import {
   isDirectiveVotingPrompt,
   type ClarifierPersona,
 } from "@/lib/valerie/pollClarifier"
+import { getMockPollById } from "@/lib/mock/valerieFixtures"
 import { useClarifierPersona } from "@/hooks/useClarifierPersona"
 import { cn } from "@/lib/utils"
 
@@ -85,6 +86,31 @@ export function PollClarifierDrawer({
   const [isAdvocateOpen, setIsAdvocateOpen] = useState(false)
   const [advocateSummary, setAdvocateSummary] = useState("")
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle")
+  const radioRefs = useRef<Partial<Record<ClarifierPersona, HTMLButtonElement | null>>>({})
+
+  const handlePersonaKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+      const count = PERSONA_OPTIONS.length
+      let targetIndex: number | null = null
+
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        targetIndex = (currentIndex + 1) % count
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        targetIndex = (currentIndex - 1 + count) % count
+      } else if (event.key === "Home") {
+        targetIndex = 0
+      } else if (event.key === "End") {
+        targetIndex = count - 1
+      }
+
+      if (targetIndex === null) return
+      event.preventDefault()
+      const nextPersona = PERSONA_OPTIONS[targetIndex]
+      setPersona(nextPersona)
+      radioRefs.current[nextPersona]?.focus()
+    },
+    [setPersona]
+  )
 
   const activePersonaMeta = CLARIFIER_PERSONAS[persona]
 
@@ -99,9 +125,18 @@ export function PollClarifierDrawer({
 
       try {
         if (process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE === "true") {
+          const mockFixture = getMockPollById(pollId)
           const isDirective = isDirectiveVotingPrompt(trimmed)
           const answer = buildDeterministicNpovFallback(
-            { id: pollId, question_text: questionText },
+            {
+              id: pollId,
+              question_text: questionText,
+              axis_category: mockFixture?.axis_category,
+              scope_tier: mockFixture?.scope_tier,
+              detected_locales: mockFixture?.detected_locales,
+              source_urls: mockFixture?.source_urls,
+              related_ecosystem_refs: mockFixture?.related_ecosystem_refs,
+            },
             trimmed,
             isDirective,
             requestPersona
@@ -237,16 +272,21 @@ export function PollClarifierDrawer({
           data-testid="clarifier-persona-toggle"
           className="inline-flex shrink-0 items-center self-start rounded-full border border-slate-700 bg-slate-900 p-1 sm:self-center"
         >
-          {PERSONA_OPTIONS.map((option) => {
+          {PERSONA_OPTIONS.map((option, index) => {
             const isSelected = persona === option
             const label = CLARIFIER_PERSONAS[option].label
             return (
               <button
                 key={option}
+                ref={(el) => {
+                  radioRefs.current[option] = el
+                }}
                 type="button"
                 role="radio"
                 aria-checked={isSelected}
+                tabIndex={isSelected ? 0 : -1}
                 onClick={() => setPersona(option)}
+                onKeyDown={(e) => handlePersonaKeyDown(e, index)}
                 className={cn(
                   "min-h-[44px] min-w-[88px] cursor-pointer rounded-full px-3.5 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:outline-none",
                   isSelected

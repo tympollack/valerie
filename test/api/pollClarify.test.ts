@@ -314,7 +314,7 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
     expect(secondUpsert.original_text).toContain("|clarise|");
   });
 
-  it("returns grounded provenance note for Who drafted this questions in offline fallback", async () => {
+  it("returns grounded provenance note for Who drafted this questions without misclassifying authorize/authority", async () => {
     const res = await POST(
       makeRequest("poll-123", { question: "Who drafted this?", persona: "clarise" }),
       { params: Promise.resolve({ id: "poll-123" }) }
@@ -325,6 +325,20 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
     expect(data.answer).toMatch(/Clarise/);
     expect(data.answer).toMatch(/No specific drafter or sponsor record/i);
     expect(data.answer).toContain("https://valerie-stag.sunshade.icu/sources/main-st");
+
+    const authorizeRes = await POST(
+      makeRequest("poll-123", { question: "What does this authorize?", persona: "clarise" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    const authorizeData = (await authorizeRes.json()) as { answer: string };
+    expect(authorizeData.answer).not.toMatch(/No specific drafter or sponsor record/i);
+
+    const authorityRes = await POST(
+      makeRequest("poll-123", { question: "Does this expand city authority?", persona: "clarise" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    const authorityData = (await authorityRes.json()) as { answer: string };
+    expect(authorityData.answer).not.toMatch(/No specific drafter or sponsor record/i);
   });
 
   it("rejects semantic matches belonging solely to another poll or legacy synthetic rows", async () => {
