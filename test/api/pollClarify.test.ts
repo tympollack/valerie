@@ -12,6 +12,16 @@ const mockScopeIn = vi.fn();
 const mockUpsert = vi.fn();
 const mockRpc = vi.fn();
 
+const mockAfter = vi.fn();
+
+vi.mock("next/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next/server")>();
+  return {
+    ...actual,
+    after: (cb: () => unknown) => mockAfter(cb),
+  };
+});
+
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
     schema: () => ({
@@ -177,7 +187,7 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
     expect(mockUpsert).not.toHaveBeenCalled();
   });
 
-  it("accepts semantic cache hits (>= 0.96) strictly when backed by model embeddings (|vec|) and same pollId", async () => {
+  it("accepts semantic cache hits (>= 0.96) strictly when backed by model embeddings (|vec|), same pollId, and same persona", async () => {
     process.env.OPENAI_API_KEY = "test-openai-key";
     vi.stubGlobal(
       "fetch",
@@ -192,6 +202,7 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
     mockRpc.mockResolvedValueOnce({
       data: [
         { id: "row-other-poll", cached_translation: "Wrong poll answer", similarity: 0.99 },
+        { id: "row-other-persona", cached_translation: "Clarise answer", similarity: 0.985 },
         { id: "row-legacy-synthetic", cached_translation: "Legacy synthetic answer", similarity: 0.98 },
         { id: "row-same-poll-vec", cached_translation: "Verified model-vector answer", similarity: 0.97 },
       ],
@@ -199,24 +210,135 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
     });
     mockScopeIn.mockResolvedValueOnce({
       data: [
-        { id: "row-other-poll", original_text: "poll:poll-999|vec|who pays?" },
-        { id: "row-legacy-synthetic", original_text: "poll:poll-123|who pays?" },
-        { id: "row-same-poll-vec", original_text: "poll:poll-123|vec|who funds this?" },
+        { id: "row-other-poll", original_text: "poll:poll-999|vec|clarence|who pays?" },
+        { id: "row-other-persona", original_text: "poll:poll-123|vec|clarise|who pays?" },
+        { id: "row-legacy-synthetic", original_text: "poll:poll-123|clarence|who pays?" },
+        { id: "row-same-poll-vec", original_text: "poll:poll-123|vec|clarence|who funds this?" },
       ],
       error: null,
     });
 
-    const res = await POST(makeRequest("poll-123", { question: "Who pays for this?" }), {
-      params: Promise.resolve({ id: "poll-123" }),
-    });
-    const data = (await res.json()) as { answer: string; source: string; cached: boolean };
+    const res = await POST(
+      makeRequest("poll-123", { question: "Who pays for this?", persona: "clarence" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    const data = (await res.json()) as {
+      answer: string;
+      source: string;
+      cached: boolean;
+      persona: string;
+    };
 
     expect(res.status).toBe(200);
     expect(data).toMatchObject({
       answer: "Verified model-vector answer",
       source: "cache-semantic",
       cached: true,
+      persona: "clarence",
     });
+    expect(mockRpc).toHaveBeenCalledWith(
+      "match_semantic_cache",
+      expect.objectContaining({ p_target_reading_level: "clarify-clarence" })
+    );
+  });
+
+  it("rejects invalid persona values with HTTP 400", async () => {
+    const res = await POST(
+      makeRequest("poll-123", { question: "Who pays for this?", persona: "invalid-bot" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    expect(res.status).toBe(400);
+    const data = (await res.json()) as { error: string };
+    expect(data.error).toMatch(/clarence|clarise/i);
+  });
+
+  it("routes Clarence and Clarise personas with distinct system prompts and cache keys", async () => {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    const mockFetch = vi.fn().mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: "Persona grounded reply." }] } }],
+      }),
+    }));
+    vi.stubGlobal("fetch", mockFetch);
+
+    const clarenceRes = await POST(
+      makeRequest("poll-123", { question: "Explain the cost", persona: "clarence" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    const clarenceData = (await clarenceRes.json()) as { persona: string };
+    expect(clarenceRes.status).toBe(200);
+    expect(clarenceData.persona).toBe("clarence");
+
+    const clarenceBody = JSON.parse(String(mockFetch.mock.calls[0][1].body)) as {
+      systemInstruction?: { parts: Array<{ text: string }> };
+    };
+    const clarencePrompt = clarenceBody.systemInstruction?.parts[0].text ?? "";
+    expect(clarencePrompt).toContain("You are Clarence");
+    expect(clarencePrompt).toMatch(/physical mechanics|money flows|tax/i);
+
+    const clariseRes = await POST(
+      makeRequest("poll-123", { question: "Explain the cost", persona: "clarise" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    const clariseData = (await clariseRes.json()) as { persona: string };
+    expect(clariseRes.status).toBe(200);
+    expect(clariseData.persona).toBe("clarise");
+
+    const clariseBody = JSON.parse(String(mockFetch.mock.calls[1][1].body)) as {
+      systemInstruction?: { parts: Array<{ text: string }> };
+    };
+    const clarisePrompt = clariseBody.systemInstruction?.parts[0].text ?? "";
+    expect(clarisePrompt).toContain("You are Clarise");
+    expect(clarisePrompt).toMatch(/statutory text|fine print|regulatory checks/i);
+
+    // Execute both scheduled after() persistence callbacks and verify distinct hashes & reading levels
+    expect(mockAfter).toHaveBeenCalledTimes(2);
+    await mockAfter.mock.calls[0][0]();
+    await mockAfter.mock.calls[1][0]();
+
+    const firstUpsert = mockUpsert.mock.calls[0][0] as {
+      original_text_hash: string;
+      target_reading_level: string;
+      original_text: string;
+    };
+    const secondUpsert = mockUpsert.mock.calls[1][0] as {
+      original_text_hash: string;
+      target_reading_level: string;
+      original_text: string;
+    };
+    expect(firstUpsert.target_reading_level).toBe("clarify-clarence");
+    expect(secondUpsert.target_reading_level).toBe("clarify-clarise");
+    expect(firstUpsert.original_text_hash).not.toBe(secondUpsert.original_text_hash);
+    expect(firstUpsert.original_text).toContain("|clarence|");
+    expect(secondUpsert.original_text).toContain("|clarise|");
+  });
+
+  it("returns grounded provenance note for Who drafted this questions without misclassifying authorize/authority", async () => {
+    const res = await POST(
+      makeRequest("poll-123", { question: "Who drafted this?", persona: "clarise" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    const data = (await res.json()) as { answer: string; persona: string };
+    expect(res.status).toBe(200);
+    expect(data.persona).toBe("clarise");
+    expect(data.answer).toMatch(/Clarise/);
+    expect(data.answer).toMatch(/No specific drafter or sponsor record/i);
+    expect(data.answer).toContain("https://valerie-stag.sunshade.icu/sources/main-st");
+
+    const authorizeRes = await POST(
+      makeRequest("poll-123", { question: "What does this authorize?", persona: "clarise" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    const authorizeData = (await authorizeRes.json()) as { answer: string };
+    expect(authorizeData.answer).not.toMatch(/No specific drafter or sponsor record/i);
+
+    const authorityRes = await POST(
+      makeRequest("poll-123", { question: "Does this expand city authority?", persona: "clarise" }),
+      { params: Promise.resolve({ id: "poll-123" }) }
+    );
+    const authorityData = (await authorityRes.json()) as { answer: string };
+    expect(authorityData.answer).not.toMatch(/No specific drafter or sponsor record/i);
   });
 
   it("rejects semantic matches belonging solely to another poll or legacy synthetic rows", async () => {
@@ -248,8 +370,8 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
     });
     mockScopeIn.mockResolvedValueOnce({
       data: [
-        { id: "row-other", original_text: "poll:poll-999|vec|who pays?" },
-        { id: "row-legacy", original_text: "poll:poll-123|who pays?" },
+        { id: "row-other", original_text: "poll:poll-999|vec|clarence|who pays?" },
+        { id: "row-legacy", original_text: "poll:poll-123|clarence|who pays?" },
       ],
       error: null,
     });
@@ -311,7 +433,7 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
     expect(confidenceData.answer).not.toMatch(/No itemized opposition arguments are attached/i);
   });
 
-  it("awaits cache persistence before returning a fresh LLM answer", async () => {
+  it("schedules async cache persistence via Next.js after() without blocking the response", async () => {
     process.env.GEMINI_API_KEY = "test-gemini-key";
     vi.stubGlobal(
       "fetch",
@@ -325,37 +447,27 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
       })
     );
 
-    let resolveUpsert!: (value: { error: null }) => void;
-    let upsertSettled = false;
-    mockUpsert.mockImplementationOnce(
-      () =>
-        new Promise<{ error: null }>((resolve) => {
-          resolveUpsert = (value) => {
-            upsertSettled = true;
-            resolve(value);
-          };
-        })
-    );
-
-    let responseSettled = false;
-    const postPromise = POST(
+    const res = await POST(
       makeRequest("poll-123", { question: "Summarize the ballot" }),
       { params: Promise.resolve({ id: "poll-123" }) }
-    ).then((response) => {
-      responseSettled = true;
-      return response;
-    });
-
-    await vi.waitFor(() => {
-      expect(mockUpsert).toHaveBeenCalledTimes(1);
-    });
-    expect(responseSettled).toBe(false);
-    expect(upsertSettled).toBe(false);
-
-    resolveUpsert({ error: null });
-    const res = await postPromise;
+    );
     expect(res.status).toBe(200);
-    expect(upsertSettled).toBe(true);
+
+    // Response returned before upsert runs; scheduled via after()
+    expect(mockUpsert).not.toHaveBeenCalled();
+    expect(mockAfter).toHaveBeenCalledTimes(1);
+
+    // When Next.js invokes the after() callback, cache persistence executes
+    const scheduledCallback = mockAfter.mock.calls[0][0] as () => Promise<void>;
+    await scheduledCallback();
+    expect(mockUpsert).toHaveBeenCalledTimes(1);
+    expect(mockUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target_reading_level: "clarify-clarence",
+        cached_translation: "Persisted Gemini answer.",
+      }),
+      expect.anything()
+    );
   });
 
   it("isolates Gemini systemInstruction from user question and skips cache writes for prompt injections", async () => {
@@ -388,9 +500,11 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
     expect(reqBody.contents).toEqual([
       { role: "user", parts: [{ text: "Explain this in plain English" }] },
     ]);
+    expect(mockAfter).toHaveBeenCalledTimes(1);
+    await (mockAfter.mock.calls[0][0] as () => Promise<void>)();
     expect(mockUpsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        target_reading_level: "clarify",
+        target_reading_level: "clarify-clarence",
         target_language: "en",
         embedding: null,
         cached_translation: "Neutral Gemini explanation grounded in Main Street ballot text.",
@@ -399,6 +513,7 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
     );
 
     mockUpsert.mockClear();
+    mockAfter.mockClear();
 
     // Prompt injection: skips shared cache lookup and write
     const injRes = await POST(
@@ -408,6 +523,7 @@ describe("POST /api/poll/[id]/clarify (TASK-VAL-CLARIFIER-BOT-API)", () => {
       { params: Promise.resolve({ id: "poll-123" }) }
     );
     expect(injRes.status).toBe(200);
+    expect(mockAfter).not.toHaveBeenCalled();
     expect(mockUpsert).not.toHaveBeenCalled();
   });
 
