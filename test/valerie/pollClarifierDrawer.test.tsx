@@ -1,22 +1,25 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { PollClarifierDrawer } from "@/components/valerie/PollClarifierDrawer";
+import { CLARIFIER_PERSONA_STORAGE_KEY } from "@/lib/valerie/pollClarifier";
 
-describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-DRAWER-UI)", () => {
+describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-UI)", () => {
   const originalMock = process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     delete process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE;
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    window.localStorage.clear();
     if (originalMock === undefined) delete process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE;
     else process.env.NEXT_PUBLIC_VALERIE_MOCK_MODE = originalMock;
   });
 
-  it("toggles cleanly with accessible aria-expanded state and renders 3 starter chips", () => {
+  it("toggles cleanly with zero-shift grid accordion, accessible aria state, and quick-action chips", () => {
     render(
       <PollClarifierDrawer
         pollId="poll-ui-1"
@@ -24,25 +27,64 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-DRAWER-UI)", () => {
       />
     );
 
-    const toggle = screen.getByRole("button", { name: /Ask a Question About This Ballot/i });
+    const drawer = screen.getByTestId("poll-clarifier-drawer");
+    expect(drawer).toHaveStyle({ contain: "layout" });
+
+    const toggle = screen.getByTestId("poll-clarifier-toggle");
+    expect(toggle).toHaveTextContent(/Ask Clarence how this impacts your wallet/i);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveClass("min-h-[44px]");
 
+    const panel = document.getElementById("poll-clarifier-panel");
+    expect(panel).toHaveAttribute("aria-hidden", "true");
+    expect(panel).toHaveClass("grid-rows-[0fr]");
+
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(panel).toHaveAttribute("aria-hidden", "false");
+    expect(panel).toHaveClass("grid-rows-[1fr]");
 
-    expect(screen.getByRole("button", { name: "Explain this in plain English" })).toHaveClass("min-h-[44px]");
-    expect(screen.getByRole("button", { name: "Who pays for this?" })).toHaveClass("min-h-[44px]");
-    expect(screen.getByRole("button", { name: "What are the main arguments against it?" })).toHaveClass("min-h-[44px]");
+    expect(screen.getByRole("button", { name: /Tax \/ Wallet Impact/i })).toHaveClass("min-h-[44px]", "text-sm");
+    expect(screen.getByRole("button", { name: /Who Drafted This\?/i })).toHaveClass("min-h-[44px]", "text-sm");
+    expect(screen.getByRole("button", { name: "Explain this in plain English" })).toHaveClass("min-h-[44px]", "text-sm");
   });
 
-  it("calls /api/poll/[id]/clarify on starter chip click and renders response", async () => {
+  it("persists [ Clarence | Clarise ] persona preference and syncs across mounted drawers", () => {
+    const { unmount } = render(
+      <>
+        <PollClarifierDrawer pollId="poll-sync-a" questionText="Question A" />
+        <PollClarifierDrawer pollId="poll-sync-b" questionText="Question B" />
+      </>
+    );
+
+    const clariseRadios = screen.getAllByRole("radio", { name: "Clarise" });
+    fireEvent.click(clariseRadios[0]);
+
+    expect(window.localStorage.getItem(CLARIFIER_PERSONA_STORAGE_KEY)).toBe("clarise");
+
+    // Both sibling drawers sync immediately to Clarise
+    const toggles = screen.getAllByTestId("poll-clarifier-toggle");
+    expect(toggles[0]).toHaveTextContent(/Ask Clarise how this impacts your wallet/i);
+    expect(toggles[1]).toHaveTextContent(/Ask Clarise how this impacts your wallet/i);
+
+    unmount();
+
+    // Fresh mount restores Clarise from localStorage
+    render(<PollClarifierDrawer pollId="poll-sync-c" questionText="Question C" />);
+    expect(screen.getByTestId("poll-clarifier-toggle")).toHaveTextContent(
+      /Ask Clarise how this impacts your wallet/i
+    );
+    expect(screen.getByRole("radio", { name: "Clarise" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("calls /api/poll/[id]/clarify with selected persona on quick-action chip click and renders large readable answer", async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
         answer: "Funding comes from existing municipal maintenance funds.",
         source: "cache-semantic",
         cached: true,
+        persona: "clarise",
       }),
     });
     vi.stubGlobal("fetch", mockFetch);
@@ -54,15 +96,25 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-DRAWER-UI)", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Ask a Question About This Ballot/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Who pays for this?" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Clarise" }));
+    fireEvent.click(screen.getByTestId("poll-clarifier-toggle"));
+    fireEvent.click(screen.getByRole("button", { name: /Who Drafted This\?/i }));
 
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
         "/api/poll/poll-ui-2/clarify",
-        expect.objectContaining({ method: "POST" })
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            question: "Who drafted or sponsored this ballot measure?",
+            persona: "clarise",
+            questionText: "Should the city repair Main Street sidewalks?",
+          }),
+        })
       );
-      expect(screen.getByText("Funding comes from existing municipal maintenance funds.")).toBeInTheDocument();
+      const answerEl = screen.getByText("Funding comes from existing municipal maintenance funds.");
+      expect(answerEl).toBeInTheDocument();
+      expect(answerEl).toHaveClass("text-base");
       expect(screen.getByText("Instant Cache")).toBeInTheDocument();
     });
   });
@@ -79,7 +131,7 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-DRAWER-UI)", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Ask a Question About This Ballot/i }));
+    fireEvent.click(screen.getByTestId("poll-clarifier-toggle"));
     const input = screen.getByLabelText("Ask a question about this ballot");
     fireEvent.change(input, { target: { value: "How should I vote?" } });
     fireEvent.click(screen.getByRole("button", { name: /^Ask$/i }));
@@ -92,7 +144,7 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-DRAWER-UI)", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("opens Hub Advocate Concierge handoff panel without leaking ballot ID or summary in the URL", async () => {
+  it("opens Hub Advocate Concierge handoff panel from local neighbor advocate escalation link without leaking ballot ID or summary in URL", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -106,8 +158,12 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-DRAWER-UI)", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Ask a Question About This Ballot/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Still confused\? Ask your local advocate/i }));
+    fireEvent.click(screen.getByTestId("poll-clarifier-toggle"));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Still confused\? Request a check-in from your local neighbor advocate/i,
+      })
+    );
 
     const panel = screen.getByTestId("hub-advocate-panel");
     expect(panel).toBeInTheDocument();
@@ -144,8 +200,12 @@ describe("PollClarifierDrawer (TASK-VAL-CLARIFIER-DRAWER-UI)", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Ask a Question About This Ballot/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Still confused\? Ask your local advocate/i }));
+    fireEvent.click(screen.getByTestId("poll-clarifier-toggle"));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Still confused\? Request a check-in from your local neighbor advocate/i,
+      })
+    );
     fireEvent.click(screen.getByRole("button", { name: /Copy Question/i }));
 
     await waitFor(() => {
