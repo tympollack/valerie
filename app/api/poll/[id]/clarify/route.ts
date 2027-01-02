@@ -1,18 +1,18 @@
 /**
  * Project Valerie: Clarence / Clarise Ballot Clarifier API Route
  * File: app/api/poll/[id]/clarify/route.ts
- * Work Item: TASK-VAL-CLARIFIER-BOT-API
+ * Work Item: TASK-VAL-CLARIFIER-BOT-API / TASK-VAL-CLARIFY-API
  *
- * Answers voter questions about ballot text in concise plain language (strict NPOV),
+ * Answers voter questions about ballot text in concise plain language (strict NPOV)
+ * using either the Clarence (mechanics/wallet) or Clarise (statutory/trade-offs) persona,
  * backed by SHA-256 exact lookup and model-embedding pgvector semantic matching (>= 0.96)
- * in valerie.content_cache scoped strictly to the requested pollId.
+ * in valerie.content_cache scoped strictly to [pollId, persona], with async persistence via after().
  */
 
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { formatVectorForPg, generateEmbeddingWithMeta } from "@/lib/ai/embedding";
 import {
-  CLARIFY_READING_LEVEL,
   CLARIFY_SIMILARITY_THRESHOLD,
   buildClarifyCacheKey,
   buildDeterministicNpovFallback,
@@ -23,8 +23,11 @@ import {
   isDirectiveVotingPrompt,
   isSemanticCacheRowScopedToPoll,
   isSuspiciousPromptInjection,
+  normalizeClarifierPersona,
   type PollClarifyContext,
 } from "@/lib/valerie/pollClarifier";
+
+type ValerieSupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
 interface SemanticMatchRow {
   id: string;
@@ -53,15 +56,20 @@ interface OpenAIResponse {
   }>;
 }
 
-async function persistClarifierCache(params: {
+interface PersistClarifierCacheParams {
   hash: string;
   originalText: string;
   language: string;
+  readingLevel: string;
   answer: string;
   embedding: number[] | null;
-}): Promise<void> {
+}
+
+async function persistClarifierCache(
+  supabase: ValerieSupabaseClient,
+  params: PersistClarifierCacheParams
+): Promise<void> {
   try {
-    const supabase = await createClient();
     const { error } = await supabase
       .schema("valerie")
       .from("content_cache")
@@ -70,7 +78,7 @@ async function persistClarifierCache(params: {
           original_text_hash: params.hash,
           original_text: params.originalText,
           target_language: params.language,
-          target_reading_level: CLARIFY_READING_LEVEL,
+          target_reading_level: params.readingLevel,
           cached_translation: params.answer,
           embedding: params.embedding ? formatVectorForPg(params.embedding) : null,
         },
@@ -82,6 +90,20 @@ async function persistClarifierCache(params: {
     }
   } catch (err) {
     console.warn("[PollClarifier] Failed to persist clarifier answer:", err);
+  }
+}
+
+function schedulePersistClarifierCache(
+  supabase: ValerieSupabaseClient,
+  params: PersistClarifierCacheParams
+): void {
+  try {
+    after(async () => {
+      await persistClarifierCache(supabase, params);
+    });
+  } catch {
+    // Fallback outside Next.js request scope (e.g., direct unit test invocation)
+    void persistClarifierCache(supabase, params);
   }
 }
 
@@ -107,6 +129,14 @@ export async function POST(
     if (!question || question.length > 500) {
       return NextResponse.json(
         { error: "The 'question' field is required and must be 500 characters or fewer." },
+        { status: 400 }
+      );
+    }
+
+    const persona = normalizeClarifierPersona(body.persona);
+    if (!persona) {
+      return NextResponse.json(
+        { error: "The 'persona' field must be 'clarence' or 'clarise'." },
         { status: 400 }
       );
     }
@@ -137,15 +167,16 @@ export async function POST(
         scope_tier: "LOCAL",
       };
       return NextResponse.json({
-        answer: buildDeterministicNpovFallback(mockPoll, question, isDirective),
+        answer: buildDeterministicNpovFallback(mockPoll, question, isDirective, persona),
         source: "mock",
         cached: false,
+        persona,
         isDirectiveRefusal: isDirective,
         pollId: cleanPollId,
       });
     }
 
-    const cacheKey = await buildClarifyCacheKey(cleanPollId, question, language);
+    const cacheKey = await buildClarifyCacheKey(cleanPollId, question, language, persona);
     const supabase = await createClient();
 
     // 1. Validate poll existence AND check exact SHA-256 cache in parallel
@@ -167,7 +198,7 @@ export async function POST(
             .select("cached_translation")
             .eq("original_text_hash", cacheKey.hash)
             .eq("target_language", language)
-            .eq("target_reading_level", CLARIFY_READING_LEVEL)
+            .eq("target_reading_level", cacheKey.readingLevel)
             .maybeSingle(),
     ]);
 
@@ -190,6 +221,7 @@ export async function POST(
         answer: exactRes.data.cached_translation,
         source: "cache-exact",
         cached: true,
+        persona,
         isDirectiveRefusal: isDirective,
         pollId: cleanPollId,
       });
@@ -207,7 +239,7 @@ export async function POST(
             p_embedding: formatVectorForPg(modelEmbedding),
             p_threshold: CLARIFY_SIMILARITY_THRESHOLD,
             p_target_language: language,
-            p_target_reading_level: CLARIFY_READING_LEVEL,
+            p_target_reading_level: cacheKey.readingLevel,
           });
 
         if (semanticError) {
@@ -231,7 +263,9 @@ export async function POST(
             } else if (Array.isArray(scopeRows)) {
               const validIds = new Set(
                 (scopeRows as CacheScopeRow[])
-                  .filter((row) => isSemanticCacheRowScopedToPoll(row.original_text, cleanPollId))
+                  .filter((row) =>
+                    isSemanticCacheRowScopedToPoll(row.original_text, cleanPollId, persona)
+                  )
                   .map((row) => row.id)
               );
               const bestMatch = candidates
@@ -244,6 +278,7 @@ export async function POST(
                   source: "cache-semantic",
                   cached: true,
                   similarity: bestMatch.similarity,
+                  persona,
                   isDirectiveRefusal: isDirective,
                   pollId: cleanPollId,
                 });
@@ -255,7 +290,7 @@ export async function POST(
     }
 
     const pollContext = pollRes.data as PollClarifyContext;
-    const systemPrompt = buildNpovClarifierSystemPrompt(pollContext, isDirective);
+    const systemPrompt = buildNpovClarifierSystemPrompt(pollContext, isDirective, persona);
 
     let answer: string | null = null;
     let source: "gemini" | "openai" | "fallback" = "fallback";
@@ -336,18 +371,19 @@ export async function POST(
 
     // 3c. Strictly grounded deterministic fallback
     if (!answer) {
-      answer = buildDeterministicNpovFallback(pollContext, question, isDirective);
+      answer = buildDeterministicNpovFallback(pollContext, question, isDirective, persona);
       source = "fallback";
     }
 
-    // 4. Persist only real LLM answers from non-injection prompts; never store synthetic vectors
+    // 4. Asynchronously persist only real LLM answers from non-injection prompts via after()
     if (source !== "fallback" && !isInjection) {
-      await persistClarifierCache({
+      schedulePersistClarifierCache(supabase, {
         hash: cacheKey.hash,
         originalText: modelEmbedding
-          ? buildSemanticOriginalText(cleanPollId, cacheKey.normalizedQuestion)
+          ? buildSemanticOriginalText(cleanPollId, cacheKey.normalizedQuestion, persona)
           : cacheKey.originalText,
         language,
+        readingLevel: cacheKey.readingLevel,
         answer,
         embedding: modelEmbedding,
       });
@@ -357,6 +393,7 @@ export async function POST(
       answer,
       source,
       cached: false,
+      persona,
       isDirectiveRefusal: isDirective,
       pollId: cleanPollId,
     });
